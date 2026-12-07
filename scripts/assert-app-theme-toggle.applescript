@@ -1,131 +1,165 @@
 -- Accessibility smoke used by scripts/test-launch.sh --controls.
--- It finds the hydrated header ThemeToggle by its AX label, clicks it once,
--- and requires the label to change.  That is an interaction assertion, not a
--- network or livereload wait: the caller invokes it only after /docs/ is ready.
+-- zudo-doc's ThemeToggle is an appearance menu: a popup button labelled
+-- "Appearance: <mode>" that opens an "Appearance" menu of Light/Dark/System.
+-- The smoke opens it, picks a different mode, requires the trigger label to
+-- change, then restores the observed mode.  It is an interaction assertion,
+-- not a network or livereload wait: the caller invokes it only after /docs/
+-- is ready.
 
 on run argv
   if (count of argv) is not 1 then error "Expected the probe-owned app PID"
   set targetPID to (item 1 of argv) as integer
   tell application "System Events"
-  if not (exists (application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
-  tell (first application process whose unix id is targetPID)
-    set frontmost to true
-    if (count of windows) = 0 then error "CCResDoc has no window"
-    set targetButton to missing value
-    -- The sidecar's /docs/ can become ready just before the host navigation
-    -- has published the WebKit AX tree. Wait for that host-owned boundary,
-    -- never for a livereload event.
-    repeat with attempt from 1 to 150
-      try
-        -- Tauri wraps WKWebView in two groups and one scroll area. The page's
-        -- first group is the header. Search only its direct children and
-        -- direct grandchildren, whose small set remains stable as header
-        -- slots are added; never traverse the generated sidebar tree.
-        set targetButton to my find_theme_toggle(front window)
-      end try
-      if targetButton is not missing value then exit repeat
-      delay 0.1
-    end repeat
-    if targetButton is missing value then error "hydrated ThemeToggle button was not exposed by WebKit"
+    if not (exists (first application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
+    tell (first application process whose unix id is targetPID)
+      set frontmost to true
+      if (count of windows) = 0 then error "CCResDoc has no window"
+      -- The sidecar's /docs/ can become ready just before the host navigation
+      -- has published the WebKit AX tree. Wait for that host-owned boundary,
+      -- never for a livereload event.
+      set toggleSlot to missing value
+      repeat with attempt from 1 to 150
+        try
+          set toggleSlot to my find_toggle_slot(front window)
+        end try
+        if toggleSlot is not missing value then exit repeat
+        delay 0.1
+      end repeat
+      if toggleSlot is missing value then error "hydrated appearance ThemeToggle was not exposed by WebKit"
 
-    set beforeLabel to ""
-    set beforeLabel to my theme_toggle_label(targetButton)
-    click targetButton
-    delay 0.35
+      set beforeLabel to my trigger_label(toggleSlot)
+      set beforeMode to my mode_of(beforeLabel)
+      if beforeMode is "Dark" then
+        set otherMode to "Light"
+      else
+        set otherMode to "Dark"
+      end if
 
-    set afterLabel to ""
-    repeat with attempt from 1 to 50
-      try
-        set candidate to my find_theme_toggle(front window)
-        if candidate is not missing value then set afterLabel to my theme_toggle_label(candidate)
-      end try
-      if afterLabel is not "" and afterLabel is not beforeLabel then exit repeat
-      delay 0.1
-    end repeat
-    if afterLabel is "" then error "ThemeToggle disappeared after activation"
-    if beforeLabel is afterLabel then error "ThemeToggle did not change its mode label after activation"
+      my choose_mode(toggleSlot, otherMode)
+      set afterLabel to my wait_for_label(toggleSlot, "Appearance: " & otherMode)
+      if afterLabel is not ("Appearance: " & otherMode) then error "ThemeToggle did not change from " & beforeLabel & " to " & otherMode & " (saw " & afterLabel & ")"
 
-    -- Put the control back in the state this smoke observed on entry so the
-    -- interaction assertion does not leave the user's selected mode flipped.
-    click candidate
-    set restoredLabel to ""
-    repeat with attempt from 1 to 50
-      try
-        set candidate to my find_theme_toggle(front window)
-        if candidate is not missing value then set restoredLabel to my theme_toggle_label(candidate)
-      end try
-      if restoredLabel is beforeLabel then exit repeat
-      delay 0.1
-    end repeat
-    if restoredLabel is not beforeLabel then error "ThemeToggle did not restore its initial mode label"
-    return "ThemeToggle interactive: " & beforeLabel & " -> " & afterLabel & " -> " & restoredLabel & " (restored)"
+      -- Put the control back in the state this smoke observed on entry so the
+      -- interaction assertion does not leave the selected mode flipped.
+      my choose_mode(toggleSlot, beforeMode)
+      set restoredLabel to my wait_for_label(toggleSlot, beforeLabel)
+      if restoredLabel is not beforeLabel then error "ThemeToggle did not restore " & beforeLabel & " (saw " & restoredLabel & ")"
+      return "ThemeToggle interactive: " & beforeLabel & " -> " & afterLabel & " -> " & restoredLabel & " (restored)"
+    end tell
   end tell
-end tell
 end run
 
-on find_theme_toggle(windowElement)
+-- The web area sits under Tauri's two groups and one scroll area. Its direct
+-- children are page regions (browser chrome, site header, sidebar, ...). The
+-- toggle's slot is one level below a region; the generated sidebar tree is
+-- never traversed.
+on find_toggle_slot(windowElement)
   tell application "System Events"
-    try
-      -- This is the existing bounded route to the header group. The search
-      -- below intentionally stops after one child level.
-      set headerGroup to UI element 1 of UI element 1 of UI element 1 of UI element 1 of UI element 1 of windowElement
-      set headerChildren to UI elements of headerGroup
-      repeat with child in headerChildren
-        set candidate to contents of child
-        if my is_theme_toggle(candidate) then return candidate
+    set webArea to my find_web_area(windowElement)
+    if webArea is missing value then return missing value
+    repeat with region in (UI elements of webArea)
+      set region to contents of region
+      if (my attr(region, "description")) is not "Documentation sidebar" then
         try
-          set grandchildren to UI elements of candidate
-          repeat with grandchild in grandchildren
-            set candidate to contents of grandchild
-            if my is_theme_toggle(candidate) then return candidate
+          repeat with slot in (UI elements of region)
+            set slot to contents of slot
+            if my is_trigger(slot) then return region
+            try
+              repeat with child in (UI elements of slot)
+                if my is_trigger(contents of child) then return slot
+              end repeat
+            end try
           end repeat
         end try
-      end repeat
-    on error
-      return missing value
-    end try
+      end if
+    end repeat
   end tell
   return missing value
-end find_theme_toggle
+end find_toggle_slot
 
-on is_theme_toggle(candidate)
+on find_web_area(windowElement)
   tell application "System Events"
+    set candidate to windowElement
+    repeat 5 times
+      try
+        set candidate to UI element 1 of candidate
+      on error
+        return missing value
+      end try
+      if (my attr(candidate, "role")) is "AXWebArea" then return candidate
+    end repeat
+  end tell
+  return missing value
+end find_web_area
+
+on is_trigger(candidate)
+  if (my attr(candidate, "role")) is not "AXPopUpButton" then return false
+  return (my attr(candidate, "description")) starts with "Appearance: "
+end is_trigger
+
+on trigger_of(toggleSlot)
+  tell application "System Events"
+    repeat with child in (UI elements of toggleSlot)
+      if my is_trigger(contents of child) then return contents of child
+    end repeat
+  end tell
+  error "appearance trigger disappeared"
+end trigger_of
+
+on trigger_label(toggleSlot)
+  return my attr(my trigger_of(toggleSlot), "description")
+end trigger_label
+
+on mode_of(label)
+  if label does not start with "Appearance: " then error "unexpected appearance label " & label
+  return text 13 thru -1 of label
+end mode_of
+
+on choose_mode(toggleSlot, modeName)
+  tell application "System Events"
+    click (my trigger_of(toggleSlot))
+    repeat with attempt from 1 to 50
+      try
+        repeat with child in (UI elements of toggleSlot)
+          set child to contents of child
+          if (my attr(child, "role")) is "AXMenu" then
+            repeat with item_ in (UI elements of child)
+              set item_ to contents of item_
+              if (my attr(item_, "role")) is "AXMenuItem" and (my attr(item_, "title")) is modeName then
+                click item_
+                return
+              end if
+            end repeat
+          end if
+        end repeat
+      end try
+      delay 0.1
+    end repeat
+  end tell
+  error "Appearance menu did not expose a " & modeName & " item"
+end choose_mode
+
+on wait_for_label(toggleSlot, expected)
+  set seen to ""
+  repeat with attempt from 1 to 50
     try
-      if (role of candidate as text) is not "AXButton" then return false
-    on error
-      return false
+      set seen to my trigger_label(toggleSlot)
     end try
-    repeat with attributeName in {"description", "title", "name"}
-      set candidateLabel to my candidate_attribute(candidate, contents of attributeName)
-      ignoring case
-        if candidateLabel contains "Switch to " then return true
-      end ignoring
-    end repeat
-  end tell
-  return false
-end is_theme_toggle
+    if seen is expected then return seen
+    delay 0.1
+  end repeat
+  return seen
+end wait_for_label
 
-on theme_toggle_label(candidate)
-  tell application "System Events"
-    repeat with attributeName in {"description", "title", "name"}
-      set candidateLabel to my candidate_attribute(candidate, contents of attributeName)
-      ignoring case
-        if candidateLabel contains "Switch to " then return candidateLabel
-      end ignoring
-    end repeat
-  end tell
-  return ""
-end theme_toggle_label
-
-on candidate_attribute(candidate, attributeName)
+on attr(candidate, attributeName)
   tell application "System Events"
     try
+      if attributeName is "role" then return (role of candidate as text)
       if attributeName is "description" then return (description of candidate as text)
       if attributeName is "title" then return (title of candidate as text)
-      if attributeName is "name" then return (name of candidate as text)
     on error
       return ""
     end try
   end tell
   return ""
-end candidate_attribute
+end attr

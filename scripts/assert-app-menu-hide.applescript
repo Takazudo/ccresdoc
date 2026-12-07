@@ -6,7 +6,7 @@ on run argv
   if (count of argv) is not 1 then error "Expected the probe-owned app PID"
   set targetPID to (item 1 of argv) as integer
   tell application "System Events"
-  if not (exists (application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
+  if not (exists (first application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
   tell (first application process whose unix id is targetPID)
     set frontmost to true
     if (count of windows) = 0 then error "CCResDoc has no window"

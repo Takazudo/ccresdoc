@@ -259,3 +259,26 @@ test("acceptance runner records every checker, refuses a dirty tree, and package
   assert.match(pkg, /^  release_port_lock$/m);
   assert.match(pkg, /--env "ZFB_DEV_BOOT_LAZY=1"/);
 });
+
+test("Accessibility scripts look up the probe-owned process with an explicit element specifier", () => {
+  // `exists (application process whose unix id is X)` raises -1728 instead of
+  // answering; System Events needs `first` to resolve the filter.
+  for (const name of ["menu-hide", "search", "theme-toggle"]) {
+    const script = readFileSync(resolve(root, `scripts/assert-app-${name}.applescript`), "utf8");
+    assert.doesNotMatch(script, /exists \(application process whose/);
+    assert.match(script, /exists \(first application process whose unix id is targetPID\)/);
+  }
+});
+
+test("Accessibility scripts match the shipped find-bar and appearance-menu labels", () => {
+  const search = readFileSync(resolve(root, "scripts/assert-app-search.applescript"), "utf8");
+  const findBar = readFileSync(resolve(root, "app/src/browser-chrome/find-in-page/find-bar.js"), "utf8");
+  const labels = [...findBar.matchAll(/"aria-label": "([^"]+)"/g)].map((match) => match[1].toLowerCase());
+  for (const prefix of ["previous match", "next match", "close find in page"]) {
+    assert.match(search, new RegExp(`labelText starts with "${prefix}"`));
+    assert.ok(labels.some((label) => label.startsWith(prefix)), `find-bar.js has no aria-label starting with ${prefix}`);
+  }
+  const theme = readFileSync(resolve(root, "scripts/assert-app-theme-toggle.applescript"), "utf8");
+  assert.match(theme, /starts with "Appearance: "/);
+  assert.match(theme, /"AXMenuItem"/);
+});

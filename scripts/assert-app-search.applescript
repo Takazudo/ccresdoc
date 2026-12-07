@@ -13,7 +13,7 @@ on run argv
   if searchTerm is "" then error "search smoke requires a non-empty indexed term"
 
   tell application "System Events"
-    if not (exists (application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
+    if not (exists (first application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
     tell (first application process whose unix id is targetPID)
       set frontmost to true
       if (count of windows) = 0 then error "CCResDoc has no window"
@@ -340,9 +340,11 @@ on wait_for_find_controls(windowElement, attempts)
       if (my ui_role(candidate)) is "AXButton" and my ui_visible(candidate) then
         set labelText to my ui_label(candidate)
         ignoring case
-          if labelText is "prev" then set previousVisible to true
-          if labelText is "next" then set nextVisible to true
-          if labelText is "close" then set closeVisible to true
+          -- Accessible names come from find-bar.js aria-labels, e.g.
+          -- "Previous match (Shift+Enter)"; the shortcut suffix may change.
+          if labelText starts with "previous match" then set previousVisible to true
+          if labelText starts with "next match" then set nextVisible to true
+          if labelText starts with "close find in page" then set closeVisible to true
         end ignoring
       end if
     end repeat
