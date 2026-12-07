@@ -262,7 +262,7 @@ probe_remove_directory() {
     return 1
   fi
   case "$(basename "$PROBE_DIR")" in
-    ccresdoc-launch.*|ccresdoc-macos-package.*|ccresdoc-settings-smoke.*)
+    ccresdoc-launch.*|ccresdoc-macos-package.*|ccresdoc-settings-smoke.*|ccresdoc-lifecycle.*)
       (cd "$PROBE_DIR/.." && rm -rf "./$(basename "$PROBE_DIR")")
       ;;
     *) echo "error: unexpected probe directory $PROBE_DIR" >&2; return 1 ;;
