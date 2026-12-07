@@ -35,6 +35,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
+      # The runtime-content probe publishes revisions through the host's
+      # Tauri-free Rust publication path (runtime-content-driver example).
+      - uses: dtolnay/rust-toolchain@stable # pinned-by-policy exception: dtolnay/rust-toolchain is tag-versioned; no stable commit SHA convention exists for this action
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
       - name: Release flow contract tests
         run: pnpm run test:release-contract && pnpm run test:release-publication && pnpm run test:release-flow
 
@@ -89,6 +95,9 @@ jobs:
 
       - name: Pruned runtime workspace lifecycle
         run: pnpm run probe:runtime-package
+
+      - name: Runtime content publication on one native zfb dev
+        run: pnpm run probe:runtime-content
 
       - name: Frozen zero-plugin compatibility fixture
         run: pnpm run check:compatibility

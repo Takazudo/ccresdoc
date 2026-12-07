@@ -1,6 +1,6 @@
 # CCResDoc architecture and verification contract
 
-CCResDoc uses the published zfb 7.2.0 family and `@takazudo/zudo-doc` 14.0.0.
+CCResDoc uses the published zfb 8.1.5 family and `@takazudo/zudo-doc` 15.0.3.
 The main WebView serves documentation for the active source catalog.
 
 ## Landing and readiness
@@ -148,6 +148,7 @@ pnpm --dir app exec zfb build
 pnpm run test:runtime-digest
 pnpm run test:runtime-files
 pnpm run probe:runtime-package
+pnpm run probe:runtime-content
 pnpm --dir compatibility/node-free-latest install --frozen-lockfile
 pnpm --dir compatibility/node-free-latest run evidence:check
 pnpm --dir compatibility/node-free-latest run probe:matrix
@@ -171,7 +172,8 @@ coverage, not a Tauri app build or native WebView/FSEvents/packaged acceptance.
 app install and installed-tree validation; app typecheck/zfb check/Vitest and
 the Settings Node tests; Rust
 fmt; Linux-boundary clippy and tests with `--exclude ccresdoc`; native zfb build;
-the staged runtime digest/verification and serialized two-launch probe; the
+the staged runtime digest/verification, serialized two-launch probe and
+runtime-content publication probe; the
 frozen compatibility evidence/package/config/check/build fixture; and the
 actual-key Chromium browser-navigation confirmation. Install Chromium before
 the local b4push run. CI strictly installs the pinned Chromium with
@@ -194,6 +196,65 @@ sentinel, rejects `plugin-host.mjs`, and proves two clean launches with port 489
 released between attempts. Its static checks also recompute the SHA-256 tree
 `sha256-tree-v1` digest and refresh token, verify the direct package-root native
 carrier against canonical package facts, and reject forbidden runtime packages.
+
+The runtime-content gate runs after it, on the same staged workspace:
+
+```sh
+pnpm run probe:runtime-content
+```
+
+One native `zfb dev` (sentinel Node on `PATH`, free loopback port, constant
+PID) serves a copy of the staged workspace with two schema-v3 sources (a
+built-in Claude Code rule and a custom Markdown rule) from temporary roots.
+Every revision is published by `runtime-content-driver` through the host's
+production `source_publication` path. After each commit the probe waits for
+zfb's first SSE `page` event, then fetches each URL exactly once; no sleep and
+no retry-until-success GET counts as evidence. Scenarios:
+
+- **Failing source at first launch.** Nothing is promoted. The management
+  article answers 200 and the unpublished mount answers 404.
+- **Recovery.** Both mounts publish with one generation marker, CategoryNav
+  links, and search entries scoped to each source.
+- **Single committed body edit.** The driver rewrites the edited page and the
+  marker-bearing landings in place. The publishing tick logs
+  `content-fast-path: rebundle=skipped documents=N` with N equal to those
+  rewrites, and prepares exactly those documents. The first GET shows the new
+  term and not the old one, and search drops the old term in the same
+  generation.
+- **Addition, then deletion.** Page, navigation, category landing and search
+  agree each time.
+- **Generation failure.** An unreadable file keeps the previous revision: the
+  search index stays byte-identical, and the marker and body are unchanged.
+- **Recovery after the failure.** The fixed revision publishes.
+- **Zero enabled sources.** The management article and `/docs/` stay up, both
+  mounts answer 404, and search has no source entries.
+
+Every response is checked for absolute temporary paths, and each page for the
+other source's content. Adds and deletes take zfb's full SSR rebundle (about
+10-20 s), not the fast path; only in-place body edits skip it. During the add
+rebundle, pages answer at once with the previous revision. During a delete
+rebundle, zfb may hold a request until publication and answer it then; the
+previous toolchain behaved the same. Swapping the whole mount directory
+instead holds adds too, and once answered `/docs/` with a transient 404, which
+is why kept mounts are promoted file by file. The probe asserts
+200 and one of those two outcomes for each page. The packaged launch gate
+therefore judges page health after the host's own `watch[...] republished` log
+line, which follows its readiness probe, not right after search publication.
+
+Process lifecycle during compilation and rebuilds (issue #323) has its own
+packaged gate:
+
+```sh
+bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app
+```
+
+It runs `cold-quit`, `cold-cancel` (main-window close), `rebuild-quit` (Quit
+while a Settings port change recompiles), `supersede` (two Settings applies
+back to back) and `watchers` (issue #175: simultaneous Claude Code and Codex
+source edits publish under one generation marker, and after a Settings
+restart no superseded watcher logs or publishes) with a foreign process and listener alive throughout and Node as
+a failing sentinel. It records PID, PPID and PGID tables and teardown times,
+and requires every owned group to exit within 5 s.
 
 ## Build once and verify the retained bundle on Mac
 

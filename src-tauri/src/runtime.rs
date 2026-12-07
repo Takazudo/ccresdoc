@@ -88,6 +88,9 @@ impl ResourceSelection {
     }
 }
 
+/// Sentinel written last into a copied writable workspace.
+pub const WORKSPACE_READY_FILE: &str = ".ccresdoc-workspace-ready";
+
 pub fn transition_marker(generation: u64) -> std::io::Result<String> {
     let mut random = [0_u8; 24];
     fill_random(&mut random)?;
@@ -263,6 +266,111 @@ pub struct ManagedSourceJournal {
     manifest_before: Option<Vec<u8>>,
     promoted: Vec<String>,
     backed_up: Vec<String>,
+    file_changes: Vec<FileChange>,
+}
+
+/// One reversible file-level step inside a mount that keeps its source ID.
+#[derive(Debug)]
+enum FileChange {
+    /// A new file; rollback deletes it.
+    Created(PathBuf),
+    /// Rewritten in place; rollback writes the backed-up bytes back in place.
+    Rewritten { live: PathBuf, backup: PathBuf },
+    /// Moved to the backup; rollback moves it back.
+    Removed { live: PathBuf, backup: PathBuf },
+    /// A directory created for a new file; rollback removes it if empty.
+    CreatedDir(PathBuf),
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct PromotionSummary {
+    pub created_files: Vec<String>,
+    pub rewritten_files: Vec<String>,
+    pub removed_files: Vec<String>,
+    pub replaced_mounts: Vec<String>,
+    pub retired_mounts: Vec<String>,
+}
+
+/// Kept-mount changes, applied by path so the dev server observes in-place
+/// edits of known documents (eligible for its content-only refresh) rather
+/// than a whole-directory replacement.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MountDelta {
+    pub created: Vec<String>,
+    pub rewritten: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+impl MountDelta {
+    fn between(previous: &BTreeMap<String, String>, next: &BTreeMap<String, String>) -> Self {
+        let mut delta = Self::default();
+        for (path, hash) in next {
+            match previous.get(path) {
+                None => delta.created.push(path.clone()),
+                Some(old) if old != hash => delta.rewritten.push(path.clone()),
+                Some(_) => {}
+            }
+        }
+        for path in previous.keys() {
+            if !next.contains_key(path) {
+                delta.removed.push(path.clone());
+            }
+        }
+        delta
+    }
+}
+
+fn owned_relative_path(base: &Path, relative: &str) -> std::io::Result<PathBuf> {
+    let mut path = base.to_path_buf();
+    for part in relative.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unsafe owned file path",
+            ));
+        }
+        path.push(part);
+    }
+    Ok(path)
+}
+
+fn rewrite_in_place(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    // Truncate the existing inode instead of replacing it: watchers report a
+    // modification of a known document, not a delete plus create.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn create_parents(root: &Path, file: &Path, changes: &mut Vec<FileChange>) -> std::io::Result<()> {
+    let mut missing = Vec::new();
+    let mut at = file.parent();
+    while let Some(dir) = at {
+        if dir == root || dir.exists() {
+            break;
+        }
+        missing.push(dir.to_path_buf());
+        at = dir.parent();
+    }
+    for dir in missing.into_iter().rev() {
+        std::fs::create_dir(&dir)?;
+        changes.push(FileChange::CreatedDir(dir));
+    }
+    Ok(())
+}
+
+fn prune_empty_parents(root: &Path, file: &Path) {
+    let mut at = file.parent();
+    while let Some(dir) = at {
+        if dir == root || std::fs::remove_dir(dir).is_err() {
+            break;
+        }
+        at = dir.parent();
+    }
 }
 
 const LEGACY_GENERATED_NAMESPACES: &[&str] = &[
@@ -391,17 +499,30 @@ impl ManagedSourceJournal {
             manifest_before,
             promoted: Vec::new(),
             backed_up: Vec::new(),
+            file_changes: Vec::new(),
+        };
+        // A mount that keeps its source ID is updated file by file; a new,
+        // dropped or re-owned mount is replaced as a whole directory.
+        let kept = |mount: &String| {
+            matches!(
+                (previous.mounts.get(mount), next.mounts.get(mount)),
+                (Some(old), Some(new)) if old.source_id == new.source_id
+            )
         };
         let transition = (|| {
             for name in &legacy {
                 std::fs::rename(docs_dir.join(name), backup_dir.join(name))?;
                 journal.backed_up.push(name.clone());
             }
-            for mount in previous.mounts.keys() {
+            for mount in previous.mounts.keys().filter(|mount| !kept(mount)) {
                 std::fs::rename(docs_dir.join(mount), backup_dir.join(mount))?;
                 journal.backed_up.push(mount.clone());
             }
-            for mount in next.mounts.keys() {
+            for (mount, owned) in next.mounts.iter().filter(|(mount, _)| kept(mount)) {
+                let delta = MountDelta::between(&previous.mounts[mount].files, &owned.files);
+                journal.apply_delta(mount, &candidate_dir.join(mount), &delta)?;
+            }
+            for mount in next.mounts.keys().filter(|mount| !kept(mount)) {
                 std::fs::rename(candidate_dir.join(mount), docs_dir.join(mount))?;
                 journal.promoted.push(mount.clone());
             }
@@ -415,8 +536,80 @@ impl ManagedSourceJournal {
         Ok(journal)
     }
 
+    fn apply_delta(
+        &mut self,
+        mount: &str,
+        candidate: &Path,
+        delta: &MountDelta,
+    ) -> std::io::Result<()> {
+        let live_root = self.docs_dir.join(mount);
+        let backup_root = self.backup_dir.join(mount);
+        // Removals first, so a case-only rename on a case-insensitive volume
+        // or a file that becomes a directory (and the reverse) never collides
+        // with its own old path. Rewrites last: they carry the landing's
+        // generation marker, which then advances only once the rest is in place.
+        for relative in &delta.removed {
+            let live = owned_relative_path(&live_root, relative)?;
+            let backup = owned_relative_path(&backup_root, relative)?;
+            std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
+            std::fs::rename(&live, &backup)?;
+            self.file_changes.push(FileChange::Removed {
+                live: live.clone(),
+                backup,
+            });
+            prune_empty_parents(&live_root, &live);
+        }
+        for relative in &delta.created {
+            let live = owned_relative_path(&live_root, relative)?;
+            let bytes = std::fs::read(owned_relative_path(candidate, relative)?)?;
+            create_parents(&live_root, &live, &mut self.file_changes)?;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&live)?;
+            self.file_changes.push(FileChange::Created(live));
+            {
+                use std::io::Write;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+            }
+        }
+        for relative in &delta.rewritten {
+            let live = owned_relative_path(&live_root, relative)?;
+            let backup = owned_relative_path(&backup_root, relative)?;
+            let bytes = std::fs::read(owned_relative_path(candidate, relative)?)?;
+            std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
+            std::fs::copy(&live, &backup)?;
+            self.file_changes.push(FileChange::Rewritten {
+                live: live.clone(),
+                backup,
+            });
+            rewrite_in_place(&live, &bytes)?;
+        }
+        Ok(())
+    }
+
     pub fn rollback(mut self) -> std::io::Result<()> {
         let mut first = None;
+        for change in self.file_changes.drain(..).rev() {
+            let result = match change {
+                FileChange::Created(live) => remove_exact(&live),
+                FileChange::Rewritten { live, backup } => {
+                    std::fs::read(&backup).and_then(|bytes| rewrite_in_place(&live, &bytes))
+                }
+                FileChange::Removed { live, backup } => {
+                    let parent = live.parent().expect("owned file has a parent");
+                    std::fs::create_dir_all(parent).and_then(|()| std::fs::rename(&backup, &live))
+                }
+                FileChange::CreatedDir(dir) => match std::fs::remove_dir(&dir) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    other => other,
+                },
+            };
+            if let Err(error) = result {
+                first.get_or_insert(error);
+            }
+        }
         for mount in self.promoted.drain(..).rev() {
             if let Err(error) = remove_exact(&self.docs_dir.join(mount)) {
                 first.get_or_insert(error);
@@ -444,6 +637,30 @@ impl ManagedSourceJournal {
 
     pub fn commit(self) -> std::io::Result<()> {
         remove_exact(&self.backup_dir)
+    }
+
+    /// What this promotion changed, for publication evidence.
+    pub fn summary(&self) -> PromotionSummary {
+        let mut summary = PromotionSummary {
+            replaced_mounts: self.promoted.clone(),
+            retired_mounts: self.backed_up.clone(),
+            ..PromotionSummary::default()
+        };
+        let relative = |path: &Path| {
+            path.strip_prefix(&self.docs_dir)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        for change in &self.file_changes {
+            match change {
+                FileChange::Created(live) => summary.created_files.push(relative(live)),
+                FileChange::Rewritten { live, .. } => summary.rewritten_files.push(relative(live)),
+                FileChange::Removed { live, .. } => summary.removed_files.push(relative(live)),
+                FileChange::CreatedDir(_) => {}
+            }
+        }
+        summary
     }
 }
 
@@ -602,6 +819,219 @@ pub fn owned_source_mounts(manifest_path: &Path) -> std::io::Result<BTreeMap<Str
 #[cfg(test)]
 mod source_journal_tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn inode(path: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).unwrap().ino()
+    }
+
+    fn write_files(root: &Path, files: &[(&str, &str)]) {
+        for (relative, body) in files {
+            let path = root.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+    }
+
+    #[test]
+    fn kept_mount_delta_classifies_created_rewritten_and_removed_files() {
+        let previous = BTreeMap::from([
+            ("index.mdx".into(), "a".into()),
+            ("same.mdx".into(), "s".into()),
+            ("gone.mdx".into(), "g".into()),
+        ]);
+        let next = BTreeMap::from([
+            ("index.mdx".into(), "b".into()),
+            ("same.mdx".into(), "s".into()),
+            ("fresh/page.mdx".into(), "f".into()),
+        ]);
+        assert_eq!(
+            MountDelta::between(&previous, &next),
+            MountDelta {
+                created: vec!["fresh/page.mdx".into()],
+                rewritten: vec!["index.mdx".into()],
+                removed: vec!["gone.mdx".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn kept_mount_promotes_case_renames_and_file_directory_swaps_then_rolls_back() {
+        let root = tempfile::tempdir().unwrap();
+        let docs = root.path().join("docs");
+        let backup = root.path().join("backup");
+        let manifest = root.path().join(".ccresdoc-owned-sources.json");
+        let sources = BTreeMap::from([("source-a".into(), "notes".into())]);
+        let first = root.path().join("first");
+        let first_files = [
+            ("notes/index.mdx", "landing 1"),
+            ("notes/Readme.mdx", "old case"),
+            ("notes/topic", "a file"),
+            ("notes/group/page.mdx", "in a directory"),
+        ];
+        write_files(&first, &first_files);
+        ManagedSourceJournal::promote(&docs, &first, &backup, &manifest, &sources)
+            .unwrap()
+            .commit()
+            .unwrap();
+        let before = digest_tree(&docs.join("notes")).unwrap();
+
+        let second = root.path().join("second");
+        write_files(
+            &second,
+            &[
+                ("notes/index.mdx", "landing 2"),
+                ("notes/README.mdx", "new case"),
+                ("notes/topic/page.mdx", "now a directory"),
+                ("notes/group", "now a file"),
+            ],
+        );
+        let journal =
+            ManagedSourceJournal::promote(&docs, &second, &backup, &manifest, &sources).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/README.mdx")).unwrap(),
+            "new case"
+        );
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/topic/page.mdx")).unwrap(),
+            "now a directory"
+        );
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/group")).unwrap(),
+            "now a file"
+        );
+        journal.rollback().unwrap();
+        assert_eq!(digest_tree(&docs.join("notes")).unwrap(), before);
+        for (relative, body) in first_files {
+            assert_eq!(std::fs::read_to_string(docs.join(relative)).unwrap(), body);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kept_mount_updates_in_place_and_rolls_back_exact_bytes_and_inodes() {
+        let root = tempfile::tempdir().unwrap();
+        let docs = root.path().join("docs");
+        let backup = root.path().join("backup");
+        let manifest = root.path().join(".ccresdoc-owned-sources.json");
+        let sources = BTreeMap::from([("source-a".into(), "notes".into())]);
+        let first = root.path().join("first");
+        write_files(
+            &first,
+            &[
+                ("notes/index.mdx", "landing 1"),
+                ("notes/edited.mdx", "old body"),
+                ("notes/same.mdx", "unchanged"),
+                ("notes/old/gone.mdx", "removed"),
+            ],
+        );
+        ManagedSourceJournal::promote(&docs, &first, &backup, &manifest, &sources)
+            .unwrap()
+            .commit()
+            .unwrap();
+        let manifest_before = std::fs::read(&manifest).unwrap();
+        let edited_inode = inode(&docs.join("notes/edited.mdx"));
+        let same_inode = inode(&docs.join("notes/same.mdx"));
+        let same_modified = std::fs::metadata(docs.join("notes/same.mdx"))
+            .unwrap()
+            .modified()
+            .unwrap();
+
+        let second = root.path().join("second");
+        write_files(
+            &second,
+            &[
+                ("notes/index.mdx", "landing 2"),
+                ("notes/edited.mdx", "new body"),
+                ("notes/same.mdx", "unchanged"),
+                ("notes/fresh/page.mdx", "added"),
+            ],
+        );
+        let journal =
+            ManagedSourceJournal::promote(&docs, &second, &backup, &manifest, &sources).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/edited.mdx")).unwrap(),
+            "new body"
+        );
+        assert_eq!(inode(&docs.join("notes/edited.mdx")), edited_inode);
+        assert_eq!(inode(&docs.join("notes/same.mdx")), same_inode);
+        assert_eq!(
+            std::fs::metadata(docs.join("notes/same.mdx"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            same_modified
+        );
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/fresh/page.mdx")).unwrap(),
+            "added"
+        );
+        assert!(!docs.join("notes/old").exists());
+        assert_eq!(
+            owned_source_mounts(&manifest).unwrap(),
+            BTreeMap::from([("source-a".into(), "notes".into())])
+        );
+        assert_eq!(
+            digest_tree(&docs.join("notes")).unwrap().len(),
+            4,
+            "manifest-visible tree matches the candidate"
+        );
+
+        journal.rollback().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/edited.mdx")).unwrap(),
+            "old body"
+        );
+        assert_eq!(inode(&docs.join("notes/edited.mdx")), edited_inode);
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/old/gone.mdx")).unwrap(),
+            "removed"
+        );
+        assert!(!docs.join("notes/fresh").exists());
+        assert_eq!(std::fs::read(&manifest).unwrap(), manifest_before);
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn reowned_mount_is_replaced_as_a_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let docs = root.path().join("docs");
+        let backup = root.path().join("backup");
+        let manifest = root.path().join(".ccresdoc-owned-sources.json");
+        let first = root.path().join("first");
+        write_files(
+            &first,
+            &[("notes/index.mdx", "a"), ("notes/only-a.mdx", "a")],
+        );
+        ManagedSourceJournal::promote(
+            &docs,
+            &first,
+            &backup,
+            &manifest,
+            &BTreeMap::from([("source-a".into(), "notes".into())]),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        let second = root.path().join("second");
+        write_files(&second, &[("notes/index.mdx", "b")]);
+        ManagedSourceJournal::promote(
+            &docs,
+            &second,
+            &backup,
+            &manifest,
+            &BTreeMap::from([("source-b".into(), "notes".into())]),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        assert!(!docs.join("notes/only-a.mdx").exists());
+        assert_eq!(
+            owned_source_mounts(&manifest).unwrap(),
+            BTreeMap::from([("source-b".into(), "notes".into())])
+        );
+    }
 
     #[test]
     fn source_manifest_rejects_manual_edits_and_unrelated_mounts() {

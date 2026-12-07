@@ -9,7 +9,7 @@ are members of the workspace defined in the root `Cargo.toml` (`members = ["crat
 ```
 crates/
   ccresdoc-claude-md/   Built-in and custom source generators + watchers → zudo-doc MDX
-  ccresdoc-host-domain/ Tauri-free build of src-tauri/src/{settings,appearance,runtime}.rs
+  ccresdoc-host-domain/ Tauri-free build of src-tauri/src/{settings,appearance,runtime,search_index_publication,source_publication}.rs
 ```
 
 `src-tauri/` is also a workspace member (the Tauri binary). It depends on
@@ -81,16 +81,42 @@ already use, `runtime.rs` needs only `crate::settings` and `html5ever` (kept at
 the same version as `src-tauri`).
 This is runtime-policy coverage only: it does not build the Tauri app and does
 not establish WKWebView, FSEvents, native command delivery or packaged process
-behavior, which stay with the macOS acceptance gates. `search_index_publication.rs`
-is not included because its test reads `crate::WORKSPACE_READY_FILE` from
-`main.rs`. Nothing depends on this crate; it is never packaged.
+behavior, which stay with the macOS acceptance gates. It also compiles
+`search_index_publication.rs` and `source_publication.rs` (candidate
+generation, owned-tree promotion, search publication), and its
+`examples/runtime-content-driver.rs` publishes one revision through that exact
+path for `scripts/probe-runtime-content.mjs`. Nothing depends on this crate; it
+is never packaged.
+
+#### Source publication contract
+
+- A revision is *committed* when `promote_and_publish` returns `Ok`. At that
+  point the owned mounts, `.ccresdoc-owned-sources.json` and
+  `public/docs/search-index.json` describe the same candidate marker. The host
+  is the sole writer of the search index; zfb only reads it per request.
+- A mount that keeps its source ID is promoted file by file: changed documents
+  are rewritten in place (same inode), new files are created, removed files are
+  moved to the backup, and rollback restores exact bytes. That lets `zfb dev`
+  publish a body-only edit through its content fast path without an SSR
+  rebundle. New, retired or re-owned mounts still swap whole directories.
+- Each mount's landing carries the shared generation marker, so every body edit
+  also rewrites the enabled landings.
+- Within a kept mount, removals apply first (so case-only renames and
+  file/directory swaps never collide on a case-insensitive volume), then
+  creations, then rewrites, which include the marker-carrying landings. Each
+  change is journaled before its destructive write. The served tree is briefly
+  mixed while a delta applies; zfb's change debounce normally spans it, and
+  the marker and search index only advance after the documents are in place.
+- A committed revision is *published* when zfb emits the first SSE `page` event
+  after the commit. `probe-runtime-content.mjs` fetches each URL exactly once
+  after that event, never with a sleep or a retry loop.
 
 ## Dependency graph
 
 ```
 ccresdoc-claude-md  (no internal deps; external: notify, walkdir, serde_yaml, ...)
 src-tauri           → ccresdoc-claude-md
-ccresdoc-host-domain  (compiles src-tauri/src/{settings,appearance,runtime}.rs; tests only)
+ccresdoc-host-domain  → ccresdoc-claude-md (compiles src-tauri/src/{settings,appearance,runtime,search_index_publication,source_publication}.rs; tests + driver example only)
 ```
 
 ## Adding a new crate

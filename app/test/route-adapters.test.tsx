@@ -2,164 +2,191 @@ import type { Component } from "@takazudo/zfb/zudo-react";
 import type { Child } from "@takazudo/zfb/zudo-react";
 import { renderToString } from "@takazudo/zfb/zudo-react/server";
 import { withIslandTestContext } from "@takazudo/zfb/zudo-react/testing";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  createContentRuntime,
+  createMemoryProvider,
+  type ContentProps,
+  type ContentView,
+  type MemoryEntry,
+} from "@takazudo/zfb/content";
 import themePackCatalog from "@takazudo/zudo-doc/catalog";
-
-const content = vi.hoisted(() => {
-  type Components = Record<string, Component<Record<string, unknown>>>;
-
-  const entries = [
-    {
-      slug: "index",
-      data: { title: "Docs home", sidebar_position: 1 },
-      body: "# Docs home",
-      module_specifier: "mdx://docs/index.mdx",
-      Content: () => <p>Docs root content</p>,
-    },
-    {
-      slug: "claude/index",
-      data: {
-        title: "Claude Resources",
-        sidebar_position: 10,
-        description: "Browse selected Claude resources.",
-      },
-      body: '<CategoryNav categories={["claude-md", "claude-absent"]} />',
-      module_specifier: "mdx://docs/claude/index.mdx",
-      Content: ({ components }: { components?: Components }) => {
-        const CategoryNav = components?.CategoryNav;
-        return (
-          <article data-resource-landing="claude">
-            <h1>Claude Resources</h1>
-            {CategoryNav ? (
-              <CategoryNav categories={["claude-md", "claude-absent"]} />
-            ) : null}
-          </article>
-        );
-      },
-    },
-    {
-      slug: "codex/index",
-      data: {
-        title: "Codex Resources",
-        sidebar_position: 20,
-        description: "Browse selected Codex resources.",
-      },
-      body: '<CategoryNav categories={["codex-agents-md", "codex-absent"]} />',
-      module_specifier: "mdx://docs/codex/index.mdx",
-      Content: ({ components }: { components?: Components }) => {
-        const CategoryNav = components?.CategoryNav;
-        return (
-          <article data-resource-landing="codex">
-            <h1>Codex Resources</h1>
-            {CategoryNav ? (
-              <CategoryNav categories={["codex-agents-md", "codex-absent"]} />
-            ) : null}
-          </article>
-        );
-      },
-    },
-    {
-      slug: "claude-md/index",
-      data: {
-        title: "CLAUDE.md",
-        description: "Generated instruction files",
-        sidebar_position: 11,
-        category_no_page: true,
-        generated: true,
-      },
-      body: "",
-      module_specifier: "mdx://docs/claude-md/index.mdx",
-      Content: () => null,
-    },
-    {
-      slug: "codex-agents-md/index",
-      data: {
-        title: "AGENTS.md",
-        sidebar_position: 21,
-        category_no_page: true,
-        generated: true,
-      },
-      body: "",
-      module_specifier: "mdx://docs/codex-agents-md/index.mdx",
-      Content: () => null,
-    },
-    {
-      slug: "claude-md/project-nested",
-      data: {
-        title: "Nested generated resource",
-        description: "A generated project instruction file",
-        sidebar_position: 12,
-        generated: true,
-      },
-      body: [
-        "## Duplicate heading",
-        "### Nested heading",
-        "## Duplicate heading",
-        "### Nested heading",
-      ].join("\n\n"),
-      module_specifier: "mdx://docs/claude-md/project-nested.mdx",
-      Content: ({ components }: { components?: Components }) => {
-        const CategoryNav = components?.CategoryNav;
-        return (
-          <article data-generated-resource>
-            <h2 id="duplicate-heading">Duplicate heading</h2>
-            <h3 id="duplicate-heading-nested-heading">Nested heading</h3>
-            <h2 id="duplicate-heading-1">Duplicate heading</h2>
-            <h3 id="duplicate-heading-1-nested-heading">Nested heading</h3>
-            {CategoryNav ? <CategoryNav categories={["claude-md"]} /> : null}
-          </article>
-        );
-      },
-    },
-    {
-      slug: "codex-agents-md/project-nested",
-      data: {
-        title: "Nested Codex instruction",
-        description: "A generated Codex instruction file",
-        sidebar_position: 22,
-        generated: true,
-      },
-      body: "Codex instruction content",
-      module_specifier: "mdx://docs/codex-agents-md/project-nested.mdx",
-      Content: () => <article data-generated-codex-resource>Codex detail</article>,
-    },
-    {
-      slug: "private-draft",
-      data: { title: "Draft", draft: true, sidebar_position: 90 },
-      body: "draft",
-      module_specifier: "mdx://docs/private-draft.mdx",
-      Content: () => <p>draft</p>,
-    },
-    {
-      slug: "guides/visible-child",
-      data: { title: "Visible guide", sidebar_position: 50 },
-      body: "visible guide",
-      module_specifier: "mdx://docs/guides/visible-child.mdx",
-      Content: () => <p>Visible guide route content</p>,
-    },
-    {
-      slug: "deep/unlisted-resource",
-      data: { title: "Unlisted", unlisted: true, sidebar_position: 91 },
-      body: "unlisted",
-      module_specifier: "mdx://docs/deep/unlisted-resource.mdx",
-      Content: () => <p>Unlisted route content</p>,
-    },
-  ];
-
-  const snapshot = { collections: { docs: entries } };
-  return { entries, snapshot };
-});
-
-vi.mock("@takazudo/zfb/content", () => ({
-  getCollection: (name: string) =>
-    name === "docs" ? content.entries : [],
-  getContentSnapshot: () => content.snapshot,
-}));
-
 import NotFoundPage from "../pages/404";
-import HomePage from "../pages/index";
-import DocsPage, { paths } from "../pages/docs/[[...slug]]";
-import { routeContext } from "../pages/lib/_route-context";
+import HomePage, { getStaticProps as getHomeStaticProps } from "../pages/index";
+import DocsPage, {
+  getStaticProps,
+  paths,
+  type DocsPageProps,
+  type DocsRouteItem,
+} from "../pages/docs/[[...slug]]";
+import { loadPage } from "../pages/lib/_chrome";
+
+type Components = Record<string, Component<Record<string, unknown>>>;
+type Heading = { depth: number; text: string; slug: string };
+
+function executable(
+  component: (props: { components?: Components }) => unknown,
+  headings: Heading[] = [],
+): MemoryEntry["prepared"] {
+  return {
+    kind: "executable",
+    component: component as (props: ContentProps) => unknown,
+    headings,
+  };
+}
+
+function doc(
+  id: string,
+  data: Record<string, unknown>,
+  body: string,
+  component: (props: { components?: Components }) => unknown,
+  headings: Heading[] = [],
+): MemoryEntry {
+  return {
+    id,
+    data,
+    format: "mdx",
+    path: `${id}.mdx`,
+    body,
+    raw: body,
+    prepared: executable(component, headings),
+  };
+}
+
+const entries: MemoryEntry[] = [
+  doc("index", { title: "Docs home", sidebar_position: 1 }, "# Docs home", () => (
+    <p>Docs root content</p>
+  )),
+  doc(
+    "claude/index",
+    {
+      title: "Claude Resources",
+      sidebar_position: 10,
+      description: "Browse selected Claude resources.",
+    },
+    '<CategoryNav categories={["claude-md", "claude-absent"]} />',
+    ({ components }) => {
+      const CategoryNav = components?.CategoryNav;
+      return (
+        <article data-resource-landing="claude">
+          <h1>Claude Resources</h1>
+          {CategoryNav ? (
+            <CategoryNav categories={["claude-md", "claude-absent"]} />
+          ) : null}
+        </article>
+      );
+    },
+  ),
+  doc(
+    "codex/index",
+    {
+      title: "Codex Resources",
+      sidebar_position: 20,
+      description: "Browse selected Codex resources.",
+    },
+    '<CategoryNav categories={["codex-agents-md", "codex-absent"]} />',
+    ({ components }) => {
+      const CategoryNav = components?.CategoryNav;
+      return (
+        <article data-resource-landing="codex">
+          <h1>Codex Resources</h1>
+          {CategoryNav ? (
+            <CategoryNav categories={["codex-agents-md", "codex-absent"]} />
+          ) : null}
+        </article>
+      );
+    },
+  ),
+  doc(
+    "claude-md/index",
+    {
+      title: "CLAUDE.md",
+      description: "Generated instruction files",
+      sidebar_position: 11,
+      category_no_page: true,
+      generated: true,
+    },
+    "",
+    () => null,
+  ),
+  doc(
+    "codex-agents-md/index",
+    {
+      title: "AGENTS.md",
+      sidebar_position: 21,
+      category_no_page: true,
+      generated: true,
+    },
+    "",
+    () => null,
+  ),
+  doc(
+    "claude-md/project-nested",
+    {
+      title: "Nested generated resource",
+      description: "A generated project instruction file",
+      sidebar_position: 12,
+      generated: true,
+    },
+    [
+      "## Duplicate heading",
+      "### Nested heading",
+      "## Duplicate heading",
+      "### Nested heading",
+    ].join("\n\n"),
+    ({ components }) => {
+      const CategoryNav = components?.CategoryNav;
+      return (
+        <article data-generated-resource>
+          <h2 id="duplicate-heading">Duplicate heading</h2>
+          <h3 id="duplicate-heading-nested-heading">Nested heading</h3>
+          <h2 id="duplicate-heading-1">Duplicate heading</h2>
+          <h3 id="duplicate-heading-1-nested-heading">Nested heading</h3>
+          {CategoryNav ? <CategoryNav categories={["claude-md"]} /> : null}
+        </article>
+      );
+    },
+    [
+      { depth: 2, text: "Duplicate heading", slug: "duplicate-heading" },
+      { depth: 3, text: "Nested heading", slug: "duplicate-heading-nested-heading" },
+      { depth: 2, text: "Duplicate heading", slug: "duplicate-heading-1" },
+      { depth: 3, text: "Nested heading", slug: "duplicate-heading-1-nested-heading" },
+    ],
+  ),
+  doc(
+    "codex-agents-md/project-nested",
+    {
+      title: "Nested Codex instruction",
+      description: "A generated Codex instruction file",
+      sidebar_position: 22,
+      generated: true,
+    },
+    "Codex instruction content",
+    () => <article data-generated-codex-resource>Codex detail</article>,
+  ),
+  doc(
+    "private-draft",
+    { title: "Draft", draft: true, sidebar_position: 90 },
+    "draft",
+    () => <p>draft</p>,
+  ),
+  doc(
+    "guides/visible-child",
+    { title: "Visible guide", sidebar_position: 50 },
+    "visible guide",
+    () => <p>Visible guide route content</p>,
+  ),
+  doc(
+    "deep/unlisted-resource",
+    { title: "Unlisted", unlisted: true, sidebar_position: 91 },
+    "unlisted",
+    () => <p>Unlisted route content</p>,
+  ),
+];
+
+const provider = createMemoryProvider({ collections: { docs: entries } });
+const runtime = createContentRuntime({ providers: [provider] });
+const content: ContentView = await runtime.view();
 
 // Every island a host-owned page ships. zfb's scanner supplies these names in
 // a real build; an unexpected island fails rendering here.
@@ -183,11 +210,88 @@ const islandNames = PAGE_ISLANDS.map((name) =>
 const render = (node: Child) =>
   withIslandTestContext({ components: islandNames }, () => renderToString(node));
 
-describe("host-owned package route adapters", () => {
-  const routeItems = paths();
-  const routeParams = routeItems.map((item) => item.params.slug.join("/"));
+const request = new Request("http://127.0.0.1/");
 
-  it("enumerates entry, auto-index, and unlisted routes with package rules", () => {
+async function pageProps(item: DocsRouteItem): Promise<DocsPageProps> {
+  const { props } = await getStaticProps({
+    content,
+    props: item.props as unknown as Record<string, unknown>,
+    params: { slug: item.params.slug.join("/") },
+    request,
+  });
+  return { ...item.props, ...props, params: item.params } as DocsPageProps;
+}
+
+async function renderDoc(item: DocsRouteItem): Promise<string> {
+  return render(await DocsPage(await pageProps(item), { content }));
+}
+
+async function renderHome(): Promise<string> {
+  const { props } = await getHomeStaticProps({ content });
+  return render(await HomePage(props, { content }));
+}
+
+async function renderNotFound(): Promise<string> {
+  return render(await NotFoundPage({}, { content }));
+}
+
+describe("host-owned package route adapters", () => {
+  let routeItems: DocsRouteItem[] = [];
+  let routeParams: string[] = [];
+  const routeItem = (slug: string) => {
+    const item = routeItems.find((candidate) => candidate.params.slug.join("/") === slug);
+    expect(item, slug).toBeDefined();
+    return item!;
+  };
+
+  beforeAll(async () => {
+    routeItems = await paths({ content });
+    routeParams = routeItems.map((item) => item.params.slug.join("/"));
+  });
+
+  it("enumerates routes from metadata only, without preparing any document", async () => {
+    const before = provider.prepareCount;
+    const items = await paths({ content });
+    expect(provider.prepareCount).toBe(before);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      const props = item.props as unknown as Record<string, unknown>;
+      expect(props).not.toHaveProperty("prepared");
+      expect(props).not.toHaveProperty("headings");
+      if (item.props.kind === "entry") {
+        const entry = item.props.entry as unknown as Record<string, unknown>;
+        expect(entry).toHaveProperty("ref");
+        expect(entry).not.toHaveProperty("body");
+        expect(entry).not.toHaveProperty("Content");
+      }
+    }
+  });
+
+  it("prepares only the requested entry in getStaticProps", async () => {
+    const before = provider.prepareCount;
+    const props = await pageProps(routeItem("claude-md/project-nested"));
+    expect(provider.prepareCount).toBe(before + 1);
+    expect(props.kind).toBe("entry");
+    if (props.kind !== "entry") return;
+    expect(props.prepared.meta.id).toBe("claude-md/project-nested");
+    expect(props.headings.map((heading) => heading.slug)).toEqual([
+      "duplicate-heading",
+      "duplicate-heading-nested-heading",
+      "duplicate-heading-1",
+      "duplicate-heading-1-nested-heading",
+    ]);
+
+    const autoIndex = await getStaticProps({
+      content,
+      props: routeItem("guides").props as unknown as Record<string, unknown>,
+      params: { slug: "guides" },
+      request,
+    });
+    expect(autoIndex).toEqual({ props: {} });
+    expect(provider.prepareCount).toBe(before + 1);
+  });
+
+  it("enumerates entry, auto-index, and unlisted routes with package rules", async () => {
     expect(routeParams).toContain("");
     expect(routeParams).toContain("claude-md/project-nested");
     expect(routeParams).toContain("deep/unlisted-resource");
@@ -202,7 +306,8 @@ describe("host-owned package route adapters", () => {
     expect(routeParams).not.toContain("codex-agents-md");
     expect(routeParams).not.toContain("private-draft");
 
-    expect(routeContext.enumerateDocsRoutes("en")).toEqual(
+    const { routeCtx } = await loadPage(content);
+    expect(routeCtx.enumerateDocsRoutes("en")).toEqual(
       expect.arrayContaining([
         "/docs/",
         "/docs/claude/",
@@ -216,15 +321,10 @@ describe("host-owned package route adapters", () => {
     );
   });
 
-  it("renders generated MDX through package components without fallback output", () => {
-    const item = routeItems.find(
-      (candidate) => candidate.params.slug.join("/") === "claude-md/project-nested",
-    );
-    expect(item).toBeDefined();
+  it("renders generated MDX through package components without fallback output", async () => {
+    const item = routeItem("claude-md/project-nested");
 
-    const html = render(
-      <DocsPage params={item!.params} {...item!.props} />,
-    );
+    const html = await renderDoc(item);
 
     expect(html).toContain("data-generated-resource");
     expect(html).toContain('id="duplicate-heading"');
@@ -235,13 +335,10 @@ describe("host-owned package route adapters", () => {
     expect(html).not.toContain("[zfb fallback render]");
   });
 
-  it("renders both generic resource landings and omits absent category cards", () => {
+  it("renders both generic resource landings and omits absent category cards", async () => {
     for (const slug of ["claude", "codex"]) {
-      const item = routeItems.find(
-        (candidate) => candidate.params.slug.join("/") === slug,
-      );
-      expect(item).toBeDefined();
-      const html = render(<DocsPage params={item!.params} {...item!.props} />);
+      const item = routeItem(slug);
+      const html = await renderDoc(item);
 
       expect(html).toContain(`data-resource-landing="${slug}"`);
       expect(html).not.toContain("claude-absent");
@@ -250,24 +347,21 @@ describe("host-owned package route adapters", () => {
     }
   });
 
-  it("renders / as the exact canonical docs shell with no marketing cover", () => {
-    const home = render(<HomePage />);
-    const docsRoot = routeItems.find((item) => item.params.slug.length === 0);
-    expect(docsRoot).toBeDefined();
-    const canonical = render(
-      <DocsPage params={docsRoot!.params} {...docsRoot!.props} />,
-    );
+  it("renders / as the exact canonical docs shell with no marketing cover", async () => {
+    const home = await renderHome();
+    const docsRoot = routeItem("");
+    const canonical = await renderDoc(docsRoot);
 
     expect(home).toBe(canonical);
     expect(home).toContain("Docs root content");
     expect(home).not.toContain("data-home-page");
   });
 
-  it("includes one initially hidden navigation overlay on every host-owned page", () => {
+  it("includes one initially hidden navigation overlay on every host-owned page", async () => {
     const pages = [
-      render(<HomePage />),
-      render(<NotFoundPage />),
-      ...routeItems.map((item) => render(<DocsPage params={item.params} {...item.props} />)),
+      await renderHome(),
+      await renderNotFound(),
+      ...(await Promise.all(routeItems.map((item) => renderDoc(item)))),
     ];
     for (const html of pages) {
       const shell = document.createElement("div");
@@ -280,14 +374,12 @@ describe("host-owned package route adapters", () => {
     }
   });
 
-  it("renders the package chrome without fixed source tabs", () => {
-    expect(routeContext.settings.headerNav).toEqual([]);
+  it("renders the package chrome without fixed source tabs", async () => {
+    const { routeCtx } = await loadPage(content);
+    expect(routeCtx.settings.headerNav).toEqual([]);
 
-    const docsRoot = routeItems.find((item) => item.params.slug.length === 0);
-    expect(docsRoot).toBeDefined();
-    const html = render(
-      <DocsPage params={docsRoot!.params} {...docsRoot!.props} />,
-    );
+    const docsRoot = routeItem("");
+    const html = await renderDoc(docsRoot);
 
     expect(html).toMatch(/<a href="\/docs\/"[^>]*data-header-logo="true"/);
     expect(html).not.toContain('categoryMatch="claude"');
@@ -335,13 +427,10 @@ describe("host-owned package route adapters", () => {
     expect(mobileProps.backToMenuLabel).toBeDefined();
   });
 
-  it("wraps the toolbar row and package header in one non-persisted chrome region", () => {
-    const docsRoot = routeItems.find((item) => item.params.slug.length === 0);
-    expect(docsRoot).toBeDefined();
+  it("wraps the toolbar row and package header in one non-persisted chrome region", async () => {
+    const docsRoot = routeItem("");
     const shell = document.createElement("div");
-    shell.innerHTML = render(
-      <DocsPage params={docsRoot!.params} {...docsRoot!.props} />,
-    );
+    shell.innerHTML = await renderDoc(docsRoot);
 
     const region = shell.querySelector<HTMLElement>("[data-ccresdoc-chrome-region]");
     expect(region).not.toBeNull();
@@ -365,18 +454,15 @@ describe("host-owned package route adapters", () => {
 
   it("keeps both chrome persist roots through a real client-router body swap", async () => {
     const { swapFunctions } = await import("@takazudo/zfb-runtime/client-router");
-    const parseDocument = (slug: string) => {
-      const item = routeItems.find(
-        (candidate) => candidate.params.slug.join("/") === slug,
-      );
-      expect(item).toBeDefined();
+    const parseDocument = async (slug: string) => {
+      const item = routeItem(slug);
       return new DOMParser().parseFromString(
-        render(<DocsPage params={item!.params} {...item!.props} />),
+        await renderDoc(item),
         "text/html",
       );
     };
 
-    const liveBody = document.importNode(parseDocument("").body, true);
+    const liveBody = document.importNode((await parseDocument("")).body, true);
     document.body.replaceWith(liveBody);
     const liveToolbar = document.querySelector(
       '[data-zfb-transition-persist="ccresdoc-browser-toolbar"]',
@@ -387,7 +473,7 @@ describe("host-owned package route adapters", () => {
     expect(liveToolbar).not.toBeNull();
     expect(liveHeader).not.toBeNull();
 
-    const incomingBody = document.importNode(parseDocument("claude").body, true);
+    const incomingBody = document.importNode((await parseDocument("claude")).body, true);
     swapFunctions.swapBodyElement(incomingBody, document.body);
 
     // Node identity survives, and both roots land inside the freshly swapped-in
@@ -400,14 +486,9 @@ describe("host-owned package route adapters", () => {
     expect(liveHeader!.parentElement).toBe(region);
   });
 
-  it("keeps the generic sidebar available on source landings", () => {
-    const claude = routeItems.find(
-      (candidate) => candidate.params.slug.join("/") === "claude",
-    );
-    expect(claude).toBeDefined();
-    const claudeHtml = render(
-      <DocsPage params={claude!.params} {...claude!.props} />,
-    );
+  it("keeps the generic sidebar available on source landings", async () => {
+    const claude = routeItem("claude");
+    const claudeHtml = await renderDoc(claude);
     expect(claudeHtml).toContain('href="/docs/claude/"');
 
     const shell = document.createElement("div");
@@ -422,12 +503,9 @@ describe("host-owned package route adapters", () => {
     expect(Array.isArray(mobileProps.nodes)).toBe(true);
   });
 
-  it("SSR-bootstraps every catalog theme pack and serializes switcher order", () => {
-    const docsRoot = routeItems.find((item) => item.params.slug.length === 0);
-    expect(docsRoot).toBeDefined();
-    const html = render(
-      <DocsPage params={docsRoot!.params} {...docsRoot!.props} />,
-    );
+  it("SSR-bootstraps every catalog theme pack and serializes switcher order", async () => {
+    const docsRoot = routeItem("");
+    const html = await renderDoc(docsRoot);
     const shell = document.createElement("div");
     shell.innerHTML = html;
 
@@ -461,8 +539,8 @@ describe("host-owned package route adapters", () => {
     });
   });
 
-  it("renders package 404 chrome with client-navigation wiring", () => {
-    const notFound = render(<NotFoundPage />);
+  it("renders package 404 chrome with client-navigation wiring", async () => {
+    const notFound = await renderNotFound();
 
     expect(notFound).toContain("Page not found.");
     expect(notFound).toContain('name="robots" content="noindex, nofollow"');

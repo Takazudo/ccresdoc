@@ -94,41 +94,77 @@ impl BrowserBridge {
     }
 
     pub fn install_handles(&self, handles: BrowserMenuHandles) {
-        let mut state = self.state.lock().unwrap();
-        state.handles = Some(handles);
-        reconcile_locked(&mut state);
+        self.update_then_apply(|state| state.handles = Some(handles), reconcile_locked);
     }
 
     pub fn reconcile_shortcuts(&self, shortcuts: Vec<ShortcutEntry>) {
-        let mut state = self.state.lock().unwrap();
-        state.shortcuts = shortcuts;
-        reconcile_locked(&mut state);
+        self.update_then_apply(|state| state.shortcuts = shortcuts, reconcile_locked);
     }
 
     pub fn activate(&self, generation: u64) {
-        let mut state = self.state.lock().unwrap();
-        state.page_available = true;
-        state.runtime_generation = Some(generation);
-        state.can_go_back = false;
-        state.can_go_forward = false;
-        state.current_stable_path = Some(DOCS_PATH.into());
-        reconcile_locked(&mut state);
+        self.update_then_apply(
+            |state| {
+                state.page_available = true;
+                state.runtime_generation = Some(generation);
+                state.can_go_back = false;
+                state.can_go_forward = false;
+                state.current_stable_path = Some(DOCS_PATH.into());
+            },
+            reconcile_locked,
+        );
     }
 
     pub fn deactivate(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.page_available = false;
-        state.runtime_generation = None;
-        state.can_go_back = false;
-        state.can_go_forward = false;
-        state.current_stable_path = None;
-        reconcile_locked(&mut state);
+        self.update_then_apply(
+            |state| {
+                state.page_available = false;
+                state.runtime_generation = None;
+                state.can_go_back = false;
+                state.can_go_forward = false;
+                state.current_stable_path = None;
+            },
+            reconcile_locked,
+        );
     }
 
     pub fn set_capture_active(&self, active: bool) {
-        let mut state = self.state.lock().unwrap();
-        state.capture_active = active;
-        reconcile_locked(&mut state);
+        self.update_then_apply(|state| state.capture_active = active, reconcile_locked);
+    }
+
+    /// Menu item setters run on the main thread: from any other thread they
+    /// dispatch there and wait. Holding the bridge lock across such a call
+    /// deadlocks with a main-thread IPC handler waiting for the same lock
+    /// (Settings Save froze the app this way), and so does waiting while a
+    /// caller holds another lock a main-thread command spins on (the apply
+    /// lease). So state changes happen under the lock, and an off-main caller
+    /// queues the menu reconcile without waiting. Each queued reconcile reads
+    /// the state current when it runs, so the menu converges on the last one.
+    fn update_then_apply(
+        &self,
+        update: impl FnOnce(&mut BridgeState),
+        apply: fn(&mut BridgeState),
+    ) {
+        let app = {
+            let mut state = self.state.lock().unwrap();
+            update(&mut state);
+            let Some(handles) = state.handles.as_ref() else {
+                return;
+            };
+            let Some(app) = handles.app_handle() else {
+                return;
+            };
+            if std::thread::current().name() == Some("main") {
+                apply(&mut state);
+                return;
+            }
+            app
+        };
+        let task_app = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let app_state = task_app.state::<AppState>();
+            let mut state = app_state.browser_bridge.state.lock().unwrap();
+            apply(&mut state);
+        });
     }
 
     pub fn bootstrap(&self) -> Option<BrowserBootstrap> {
@@ -149,15 +185,22 @@ impl BrowserBridge {
         if !valid_stable_docs_path(&update.current_stable_path) {
             return false;
         }
-        let mut state = self.state.lock().unwrap();
-        if !state.page_available || state.runtime_generation != Some(update.runtime_generation) {
-            return false;
-        }
-        state.can_go_back = update.can_go_back;
-        state.can_go_forward = update.can_go_forward;
-        state.current_stable_path = Some(update.current_stable_path);
-        update_enabled_locked(&state);
-        true
+        let mut accepted = false;
+        self.update_then_apply(
+            |state| {
+                if !state.page_available
+                    || state.runtime_generation != Some(update.runtime_generation)
+                {
+                    return;
+                }
+                state.can_go_back = update.can_go_back;
+                state.can_go_forward = update.can_go_forward;
+                state.current_stable_path = Some(update.current_stable_path);
+                accepted = true;
+            },
+            |state| update_enabled_locked(state),
+        );
+        accepted
     }
 
     pub fn native_envelope(&self, command_id: &str) -> Option<BrowserCommandEnvelope> {

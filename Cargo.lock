@@ -329,6 +329,7 @@ dependencies = [
 name = "ccresdoc-host-domain"
 version = "0.0.0"
 dependencies = [
+ "ccresdoc-claude-md",
  "filetime",
  "globset",
  "html5ever",

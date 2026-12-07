@@ -6,7 +6,7 @@ import wholesale from "../configs/wholesale.mjs";
 
 const names = (config) => (config.plugins ?? []).map((plugin) => plugin.name);
 
-// zudo-doc 14.0.0's preset adds `doc-sources`, `img-src-check` and three disabled-feature
+// zudo-doc 15.0.3's preset adds `doc-sources`, `img-src-check` and three disabled-feature
 // loader shields (`zdtp-loader`, `katex-loader`, `diff-loader`) for features
 // the probe settings leave off. The shields keep package-owned configs
 // building without those optional peers; the `plugins: []` configs below drop

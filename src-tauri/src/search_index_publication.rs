@@ -368,7 +368,7 @@ mod tests {
         let workspace = temp.path();
         let docs = workspace.join("src/content/docs");
         fs::create_dir_all(&docs).unwrap();
-        let sentinel = workspace.join(crate::WORKSPACE_READY_FILE);
+        let sentinel = workspace.join(crate::runtime::WORKSPACE_READY_FILE);
         fs::write(&sentinel, "digest-token").unwrap();
 
         publish_search_index(workspace, &docs).unwrap();

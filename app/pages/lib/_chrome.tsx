@@ -1,14 +1,17 @@
 // One package-facing chrome seam for all host-owned pages. zudo-doc owns the
 // markup and behavior. The host binding changes only product-level slots; the
 // package derives desktop/mobile navigation and scoped sidebars from settings.
+// `await loadPage(ctx.content)` returns the route context and chrome for the
+// request's content view; there is no module-level content state.
 
 import { Island } from "@takazudo/zfb";
-import { createChrome } from "@takazudo/zudo-doc/chrome";
+import { createChromeLoader } from "@takazudo/zudo-doc/chrome";
 import { createHeaderWithDefaults } from "@takazudo/zudo-doc/header-with-defaults";
+import type { RouteContext } from "@takazudo/zudo-doc/route-context";
 import { FindInPageInit } from "@/browser-chrome/find-in-page/index.js";
 import { SearchWidget, type SearchWidgetProps } from "@takazudo/zudo-doc/search-widget";
 import { PageLoadingOverlay } from "@takazudo/zudo-doc/page-loading";
-import { routeContext } from "./_route-context";
+import { payload, settings } from "./_route-context";
 import { SettingsHeaderButton } from "./_settings-button";
 import { AppearanceBridge } from "@/appearance/bridge";
 import { CCResDocBrowserToolbar } from "@/browser-chrome/toolbar";
@@ -54,49 +57,54 @@ function DocumentSourcesManagerIsland() {
   );
 }
 
-function ControlledSearchWidget(props: Record<string, unknown>) {
-  const searchProps = props as unknown as SearchWidgetProps;
-  return (
-    <SearchWidget
-      {...searchProps}
-      base={routeContext.withBase("/docs/")}
-      disableBuiltInShortcut={true}
-    />
-  );
-}
+// Built once per route context (the loader caches chrome per context). The
+// island components it references stay module-level static imports so zfb's
+// island scanner still reaches them through route -> this module -> island.
+function createChromeRegion(routeCtx: RouteContext) {
+  function ControlledSearchWidget(props: Record<string, unknown>) {
+    const searchProps = props as unknown as SearchWidgetProps;
+    return (
+      <SearchWidget
+        {...searchProps}
+        base={routeCtx.withBase("/docs/")}
+        disableBuiltInShortcut={true}
+      />
+    );
+  }
 
-const PackageHeaderBase = createHeaderWithDefaults({
-  ...routeContext,
-  components: {},
-  hostBindings: {
-    headerRightComponents: { "ccresdoc-settings": SettingsHeaderButtonIsland },
-    SearchWidget: ControlledSearchWidget,
-  },
-  withBase: (path: string) =>
-    routeContext.withBase(path === "/" ? "/docs/" : path),
-});
+  const PackageHeaderBase = createHeaderWithDefaults({
+    ...routeCtx,
+    components: {},
+    hostBindings: {
+      headerRightComponents: { "ccresdoc-settings": SettingsHeaderButtonIsland },
+      SearchWidget: ControlledSearchWidget,
+    },
+    withBase: (path: string) =>
+      routeCtx.withBase(path === "/" ? "/docs/" : path),
+  });
 
-// The browser toolbar row and the package header are one fixed chrome unit.
-// The host-owned wrapper carries the sticky positioning and the stacking
-// context; both children keep their own independent persist keys.
-//
-// The wrapper itself must NEVER carry a persist key. zfb lifts each persist
-// root independently, so a nested child root's swap target is discarded
-// together with the incoming ancestor subtree it lives in. A persisted
-// wrapper would also defeat the header's locale-keyed replacement.
-function ChromeRegion(props: Parameters<typeof PackageHeaderBase>[0]) {
-  return (
-    <div data-ccresdoc-chrome-region="">
-      <BrowserToolbarIsland />
-      <PackageHeaderBase {...props} />
-    </div>
-  );
+  // The browser toolbar row and the package header are one fixed chrome unit.
+  // The host-owned wrapper carries the sticky positioning and the stacking
+  // context; both children keep their own independent persist keys.
+  //
+  // The wrapper itself must NEVER carry a persist key. zfb lifts each persist
+  // root independently, so a nested child root's swap target is discarded
+  // together with the incoming ancestor subtree it lives in. A persisted
+  // wrapper would also defeat the header's locale-keyed replacement.
+  return function ChromeRegion(props: Parameters<typeof PackageHeaderBase>[0]) {
+    return (
+      <div data-ccresdoc-chrome-region="">
+        <BrowserToolbarIsland />
+        <PackageHeaderBase {...props} />
+      </div>
+    );
+  };
 }
 
 function AppearanceBodyEnd() {
   return (
     <>
-      {routeContext.settings.dynamicPageTransition ? <PageLoadingOverlay /> : null}
+      {settings.dynamicPageTransition ? <PageLoadingOverlay /> : null}
       <Island when="load">
         <AppearanceBridge />
       </Island>
@@ -107,17 +115,10 @@ function AppearanceBodyEnd() {
   );
 }
 
-export const {
-  BodyEndIslands,
-  FooterWithDefaults,
-  HeadWithDefaults,
-  HeaderWithDefaults,
-  SidebarWithDefaults,
-  composeMetaTitle,
-  renderDocPage,
-} = createChrome(routeContext, {
-  Header: ChromeRegion,
+/** Route context + chrome for a request's content view. */
+export const loadPage = createChromeLoader(payload, {
   BodyEndIslands: AppearanceBodyEnd,
   headerRightComponents: { "ccresdoc-settings": SettingsHeaderButtonIsland },
   mdxExtras: { DocumentSourcesManager: DocumentSourcesManagerIsland },
+  routeBindings: (routeCtx) => ({ Header: createChromeRegion(routeCtx) }),
 });

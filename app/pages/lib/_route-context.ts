@@ -1,16 +1,18 @@
-// Server-side route adapter for CCResDoc's plugin-free host-owned pages.
+// Server-side route payload for CCResDoc's plugin-free host-owned pages.
 //
 // zudo-doc normally serializes this payload through a virtual module emitted
 // by its routes plugin. CCResDoc deliberately runs with `plugins: []`, so the
-// host supplies the same serializable resources directly and lets the package
-// reconstruct all URL, collection, route, heading, and navigation behavior.
+// host supplies the same serializable resources directly. The package builds
+// the route context per request from the page's zfb content view
+// (`loadPage(ctx.content)` in `_chrome.tsx`); nothing here reads content.
 
-import { createRouteContext } from "@takazudo/zudo-doc/route-context";
 import type { RouteContextPayload } from "@takazudo/zudo-doc/route-context";
 import { defaultColorSchemes } from "@takazudo/zudo-doc/color-schemes-defaults";
 import { defaultTranslations } from "@takazudo/zudo-doc/i18n-defaults";
 import themePackCatalog from "@takazudo/zudo-doc/catalog";
 import { settings } from "@/config/settings";
+
+export { settings };
 
 type ThemePackRegistry = NonNullable<
   RouteContextPayload["themePackRegistry"]
@@ -18,7 +20,9 @@ type ThemePackRegistry = NonNullable<
 
 export const themePackRegistry = themePackCatalog.packs satisfies ThemePackRegistry;
 
-const payload = {
+export const defaultLocale = settings.defaultLocale;
+
+export const payload = {
   settings,
   translations: defaultTranslations,
   tagVocabulary: [],
@@ -28,5 +32,3 @@ const payload = {
   // access so the runtime remains node-free.
   themePackRegistry,
 } satisfies RouteContextPayload<typeof settings>;
-
-export const routeContext = createRouteContext(payload);
