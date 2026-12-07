@@ -15,6 +15,10 @@ set -euo pipefail
 #   supersede     Two Settings applies back to back; the superseded
 #                 generation's group exits while the app keeps running, and the
 #                 final generation becomes ready.
+#   refresh-cancel  Edit a source, then press Command-R (Reload Documentation)
+#                 while its rebuild runs: the old generation's group exits,
+#                 its watcher never publishes afterwards, and the new
+#                 generation serves the edit on the same port.
 #   watchers      Two sources (Claude Code and Codex rules) edited at the same
 #                 instant publish together under one generation; after a
 #                 Settings restart, only the new generation's watchers publish
@@ -30,14 +34,14 @@ source "$SCRIPT_DIR/lib/launch-fixture.sh"
 
 usage() {
   echo "Usage: bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app [scenario...]"
-  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede watchers (default: all)"
+  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers (default: all)"
 }
 if [[ "${1:-}" == --help ]]; then usage; exit 0; fi
 if [[ "${1:-}" != --bundle || $# -lt 2 ]]; then usage >&2; exit 2; fi
 APP_PATH="$2"
 shift 2
 SCENARIOS=("$@")
-if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede watchers); fi
+if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers); fi
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "SKIP lifecycle: requires macOS arm64" >&2
   exit 77
@@ -371,6 +375,51 @@ scenario_supersede() {
   end_scenario "supersede: generations $first/$second exited ${t} ms after generation $third spawned; final ready on $p3; quit teardown ${TEARDOWN_GROUPS_MS} ms"
 }
 
+press_reload() {
+  osascript -e "tell application \"System Events\" to tell (first application process whose unix id is $APP_PID)" \
+    -e 'set frontmost to true' -e 'perform action "AXRaise" of window "CCResDoc"' \
+    -e 'keystroke "r" using command down' -e 'end tell' >/dev/null
+}
+
+scenario_refresh_cancel() {
+  local first term started t switch_line stale
+  begin_scenario "refresh-cancel"
+  wait_new_sidecar "" "initial"
+  first="$SIDECAR_PID"
+  wait_ready 4892 || { echo "error: generation 1 never became ready" >&2; return 1; }
+  term="ccresdocrefresh$RANDOM"
+  write_launch_skill refresh-cancel "$term"
+  # Command-R lands while the watcher regenerates the edited source.
+  press_reload
+  wait_new_sidecar "$first" "reload during rebuild"
+  started="$(now_ms)"
+  while probe_group_alive "$first"; do
+    t="$(now_ms)"
+    if (( t - started > SHUTDOWN_BOUND_MS )); then
+      echo "error: the reloaded generation outlived the ${SHUTDOWN_BOUND_MS} ms bound" >&2
+      snapshot "reload timeout"
+      return 1
+    fi
+    sleep 0.05
+  done
+  t=$(( $(now_ms) - started ))
+  probe_host_alive
+  wait_ready 4892 || { echo "error: generation 2 never became ready after Reload" >&2; return 1; }
+  index_has 4892 "$SOURCE_ID" "$term" || { echo "error: generation 2 does not serve the edit made before Reload" >&2; return 1; }
+  switch_line="$(grep -n 'launch\[2\]: start' "$HOST_LOG" | head -n 1 | cut -d: -f1)"
+  [[ "$switch_line" =~ ^[0-9]+$ ]] || { echo "error: Command-R did not start generation 2" >&2; return 1; }
+  # A superseded watcher may log that it aborted; it must never publish.
+  stale="$(tail -n +"$switch_line" "$HOST_LOG" | grep -E 'watch\[[0-9]+\]: source .* republished' | grep -v 'watch\[2\]' || true)"
+  [[ -z "$stale" ]] || { echo "error: generation 1's watcher published after Reload: $stale" >&2; return 1; }
+  ABORTED="$(tail -n +"$switch_line" "$HOST_LOG" | grep -cE 'watch\[1\]: .*Superseded' || true)"
+  snapshot "generation 2 ready after Reload"
+  started="$(now_ms)"
+  app_quit_now
+  measure_teardown "$started" 0
+  assert_port_released 4892
+  end_scenario "refresh-cancel: generation 1 group exited ${t} ms after the Reload sidecar spawned; edit served by generation 2; generation-1 watcher aborted as superseded ${ABORTED}x and never published; quit teardown ${TEARDOWN_GROUPS_MS} ms"
+}
+
 add_codex_source() {
   CODEX_ROOT="$PROBE_DIR/codex"
   mkdir -p "$CODEX_ROOT"
@@ -455,7 +504,7 @@ scenario_watchers() {
   switch_line="$(grep -n 'launch\[2\]: start' "$HOST_LOG" | head -n 1 | cut -d: -f1)"
   [[ "$switch_line" =~ ^[0-9]+$ ]] || { echo "error: no generation 2 launch in the host log" >&2; return 1; }
   concurrent_edit "$p2" concurrent-two "ccresdocclaudetwo$RANDOM" "ccresdoccodextwo$RANDOM"
-  stale="$(tail -n +"$switch_line" "$HOST_LOG" | grep -E 'watch\[[0-9]+\]' | grep -v 'watch\[2\]' || true)"
+  stale="$(tail -n +"$switch_line" "$HOST_LOG" | grep -E 'watch\[[0-9]+\]: source .* republished' | grep -v 'watch\[2\]' || true)"
   if [[ -n "$stale" ]]; then
     echo "error: a superseded generation's watcher published after the switch: $stale" >&2
     return 1
@@ -465,7 +514,7 @@ scenario_watchers() {
   app_quit_now
   measure_teardown "$(now_ms)" 0
   assert_port_released 4892 "$p2"
-  end_scenario "watchers: concurrent Claude+Codex edits published under one marker in generation 1 and 2; no generation-1 watcher output after the switch"
+  end_scenario "watchers: concurrent Claude+Codex edits published under one marker in generation 1 and 2; no generation-1 watcher publication after the switch"
 }
 
 start_foreign
@@ -475,6 +524,7 @@ for SCENARIO in "${SCENARIOS[@]}"; do
     cold-cancel) scenario_cold cancel ;;
     rebuild-quit) scenario_rebuild_quit ;;
     supersede) scenario_supersede ;;
+    refresh-cancel) scenario_refresh_cancel ;;
     watchers) scenario_watchers ;;
     *) echo "error: unknown scenario $SCENARIO" >&2; exit 2 ;;
   esac
