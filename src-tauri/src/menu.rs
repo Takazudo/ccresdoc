@@ -76,6 +76,13 @@ pub struct BrowserMenuHandles {
 }
 
 impl BrowserMenuHandles {
+    pub fn app_handle(&self) -> Option<tauri::AppHandle<Wry>> {
+        self.items
+            .values()
+            .next()
+            .map(|item| item.app_handle().clone())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&str, &MenuItem<Wry>)> {
         self.items
             .iter()
