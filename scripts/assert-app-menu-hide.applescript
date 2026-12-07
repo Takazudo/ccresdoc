@@ -2,9 +2,12 @@
 -- It inspects the application menu before sending the real ⌘H shortcut,
 -- then proves the same process can be reactivated with Settings still hidden.
 
-tell application "System Events"
-  if not (exists process "CCResDoc") then error "CCResDoc is not running"
-  tell process "CCResDoc"
+on run argv
+  if (count of argv) is not 1 then error "Expected the probe-owned app PID"
+  set targetPID to (item 1 of argv) as integer
+  tell application "System Events"
+  if not (exists (first application process whose unix id is targetPID)) then error "Probe-owned CCResDoc is not running"
+  tell (first application process whose unix id is targetPID)
     set frontmost to true
     if (count of windows) = 0 then error "CCResDoc has no window"
     set pidBeforeHide to unix id
@@ -131,6 +134,7 @@ tell application "System Events"
 
     -- Create the Settings window, then close it through the native Escape path.
     -- The app's lifecycle handler hides this window instead of destroying it.
+    if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
     keystroke "," using command down
     set settingsOpenedAndFocused to false
     repeat with attempt from 1 to 100
@@ -149,7 +153,23 @@ tell application "System Events"
       delay 0.1
     end repeat
     if not settingsOpenedAndFocused then error "Command-comma did not expose CCResDoc Settings as the front window"
-    delay 0.2
+    -- settings-shell.mjs ignores Escape while it is loading (state.busy), and
+    -- it reloads on open and on focus. Its Cancel button is disabled exactly
+    -- while busy, so wait for an enabled Cancel before the native Escape.
+    set settingsIdle to false
+    set idleDeadline to (current date) + 20
+    repeat with attempt from 1 to 150
+      if (current date) > idleDeadline then exit repeat
+      try
+        if my settings_cancel_enabled(window "CCResDoc Settings") then
+          set settingsIdle to true
+          exit repeat
+        end if
+      end try
+      delay 0.1
+    end repeat
+    if not settingsIdle then error "CCResDoc Settings never became idle (Cancel stayed disabled or absent)"
+    if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
     key code 53
     set settingsClosed to false
     repeat with attempt from 1 to 100
@@ -179,6 +199,7 @@ tell application "System Events"
     end repeat
     if not appFrontmost then error "CCResDoc did not become frontmost before Command-H"
     delay 0.2
+    if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
     keystroke "h" using command down
     set appHidden to false
     repeat with attempt from 1 to 100
@@ -192,7 +213,8 @@ tell application "System Events"
     end repeat
     if not appHidden then error "Command-H did not hide CCResDoc"
 
-    tell application id "com.takazudo.ccresdoc" to activate
+    set visible to true
+    set frontmost to true
     set appVisibleAgain to false
     repeat with attempt from 1 to 100
       try
@@ -227,3 +249,22 @@ tell application "System Events"
     return "CCResDoc native menu/Command-H hide: app menu, Window, View, PID " & pidBeforeHide & " verified; app reactivated with Settings hidden"
   end tell
 end tell
+end run
+
+on settings_cancel_enabled(settingsWindow)
+  -- Keep variable names clear of System Events terms (`element`, `label`)
+  -- and decide outside the try: the earlier form silently returned false
+  -- for an enabled Cancel on macOS 27.
+  tell application "System Events"
+    set allItems to entire contents of settingsWindow
+    repeat with candidateRef in allItems
+      set candidateItem to contents of candidateRef
+      set buttonTitle to ""
+      try
+        if (role of candidateItem as text) is "AXButton" then set buttonTitle to (title of candidateItem as text)
+      end try
+      if buttonTitle is "Cancel" then return (enabled of candidateItem)
+    end repeat
+  end tell
+  return false
+end settings_cancel_enabled
