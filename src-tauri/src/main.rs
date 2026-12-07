@@ -26,6 +26,7 @@ pub mod settings;
 pub mod settings_commands;
 pub mod settings_window;
 pub mod source_commands;
+pub mod source_publication;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,10 +38,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, thread};
 
-use ccresdoc_claude_md::{
-    generate_source, watch_source, SourceFormat, SourceRule, SourceSpec, SourceWatchEvent,
-    SourceWatchHandle, DEFAULT_DEBOUNCE,
-};
+use ccresdoc_claude_md::{watch_source, SourceWatchEvent, SourceWatchHandle, DEFAULT_DEBOUNCE};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use runtime::{
@@ -48,7 +46,10 @@ use runtime::{
     RuntimeDiagnosticKind, SystemPortBoundary,
 };
 use search_index_publication::publish_search_index;
-use settings::{EffectiveSettings, EffectiveSource, PublicFormat, RuleSnapshot, SettingsStore};
+use source_publication::{
+    build_candidate, promote_and_publish, rollback_source_and_republish,
+};
+use settings::{EffectiveSettings, SettingsStore};
 use settings_window::{
     lifecycle_action, open_or_focus_settings, LifecycleAction, SETTINGS_MENU_ID,
     SETTINGS_WINDOW_LABEL,
@@ -65,7 +66,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Sentinel filename written into the writable workspace once a copy fully
 /// completes. Its presence + matching version token is what marks the
 /// workspace "ready"; a partial/interrupted copy lacks it and is re-copied.
-const WORKSPACE_READY_FILE: &str = ".ccresdoc-workspace-ready";
+use runtime::WORKSPACE_READY_FILE;
 const EPHEMERAL_WEBVIEW_ENV: &str = "CCRESDOC_EPHEMERAL_WEBVIEW";
 
 /// Process-exit backstop for the one native sidecar group CCResDoc can own at
@@ -1142,120 +1143,6 @@ fn publish_launch_failure(
     );
 }
 
-#[derive(Debug)]
-struct CandidateTree {
-    root: PathBuf,
-    marker: String,
-    source_mounts: std::collections::BTreeMap<String, String>,
-    counts: runtime::ResourceCounts,
-}
-
-impl Drop for CandidateTree {
-    fn drop(&mut self) {
-        let _ = runtime::remove_exact(&self.root);
-        if let Some(parent) = self.root.parent() {
-            let _ = fs::remove_dir(parent);
-        }
-    }
-}
-
-/// Restore the previous owned source tree and refresh search from the
-/// restored private manifest even when rollback itself reports an error.
-fn rollback_source_and_republish(
-    journal: runtime::ManagedSourceJournal,
-    workspace: &Path,
-    docs_dir: &Path,
-) -> Result<(), String> {
-    let rollback = journal
-        .rollback()
-        .map_err(|error| format!("source-tree restore failed: {error}"));
-    let publication = publish_search_index(workspace, docs_dir)
-        .map_err(|error| format!("restored search-index publication failed: {error}"));
-    match (rollback, publication) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-        (Err(restore), Err(publication)) => Err(format!("{restore}; {publication}")),
-    }
-}
-
-/// Generate a complete selected-resource candidate away from the served docs
-/// tree. Disabled paths are never dereferenced or passed to a generator.
-fn source_spec(source: &EffectiveSource) -> SourceSpec {
-    let rule = match &source.rules {
-        RuleSnapshot::ClaudeCode { .. } => SourceRule::ClaudeCode,
-        RuleSnapshot::Codex { .. } => SourceRule::Codex,
-        RuleSnapshot::Custom {
-            format,
-            include,
-            exclude,
-            ..
-        } => SourceRule::Custom {
-            format: match format {
-                PublicFormat::Markdown => SourceFormat::Markdown,
-                PublicFormat::Code => SourceFormat::Code,
-                PublicFormat::Skill => SourceFormat::Skill,
-            },
-            include: include.clone(),
-            exclude: exclude.clone(),
-        },
-    };
-    SourceSpec {
-        id: source.id.clone(),
-        label: source.label.clone(),
-        root: source.root.clone(),
-        scan_root: source.scan_root.clone(),
-        mount: source.mount.clone(),
-        rule,
-    }
-}
-
-/// Build every enabled source into an isolated candidate. The app-owned
-/// management article is checked in and never part of this generated tree.
-fn build_candidate(
-    workspace: &Path,
-    desired: &EffectiveSettings,
-    generation: u64,
-    log_path: &str,
-) -> Result<CandidateTree, String> {
-    let marker = runtime::transition_marker(generation)
-        .map_err(|error| format!("create transition marker: {error}"))?;
-    let transitions = workspace.join(".ccresdoc-resource-transitions");
-    let root = transitions.join(format!("candidate-{marker}"));
-    runtime::remove_exact(&root).map_err(|error| format!("clear candidate: {error}"))?;
-    fs::create_dir_all(&root).map_err(|error| format!("create candidate: {error}"))?;
-    let mut candidate = CandidateTree {
-        root,
-        marker,
-        source_mounts: std::collections::BTreeMap::new(),
-        counts: runtime::ResourceCounts::default(),
-    };
-    for source in &desired.sources {
-        let spec = source_spec(source);
-        let report =
-            generate_source(&spec, &candidate.root, &candidate.marker).map_err(|error| {
-                format!(
-                    "source '{}' candidate generation failed: {error}",
-                    source.id
-                )
-            })?;
-        candidate
-            .counts
-            .source_pages
-            .insert(report.source_id.clone(), report.pages);
-        candidate
-            .source_mounts
-            .insert(report.source_id.clone(), report.mount.clone());
-        log_to(
-            log_path,
-            &format!(
-                "launch[{generation}]: source {} mount={} pages={}",
-                report.source_id, report.mount, report.pages
-            ),
-        );
-    }
-    Ok(candidate)
-}
-
 fn rebuild_watched_sources(
     app_handle: &AppHandle,
     desired: &EffectiveSettings,
@@ -1267,32 +1154,18 @@ fn rebuild_watched_sources(
     if !watcher_publication_allowed(app_handle, generation) {
         return Ok(());
     }
-    let candidate = build_candidate(workspace, desired, generation, log_path)?;
+    let candidate = build_candidate(workspace, desired, generation, &|message| {
+        log_to(log_path, message)
+    })?;
     if !watcher_publication_allowed(app_handle, generation) {
         return Ok(());
     }
-    let backup = workspace
-        .join(".ccresdoc-resource-transitions")
-        .join(format!("watch-backup-{}", candidate.marker));
-    let manifest = workspace.join(".ccresdoc-owned-sources.json");
-    let journal = runtime::ManagedSourceJournal::promote(
-        docs_dir,
-        &candidate.root,
-        &backup,
-        &manifest,
-        &candidate.source_mounts,
-    )
-    .map_err(|error| format!("watch publication failed: {error}"))?;
+    // Promotion and search publication commit one revision together; a
+    // superseded watcher generation restores the previous revision.
+    let journal = promote_and_publish(workspace, &candidate, "watch-backup")
+        .map_err(|error| format!("watch {error}"))?;
     if !watcher_publication_allowed(app_handle, generation) {
         return rollback_source_and_republish(journal, workspace, docs_dir);
-    }
-    if let Err(error) = publish_search_index(workspace, docs_dir) {
-        return Err(format!(
-            "watch search publication failed: {error}; {}",
-            rollback_source_and_republish(journal, workspace, docs_dir)
-                .err()
-                .unwrap_or_default()
-        ));
     }
     let mounts = candidate
         .source_mounts
@@ -1376,7 +1249,7 @@ fn start_resource_watchers(
         publication: Arc::new(Mutex::new(())),
     };
     for source in &desired.sources {
-        let spec = source_spec(source);
+        let spec = source_publication::source_spec(source);
         let source_id = source.id.clone();
         let callback_app = app_handle.clone();
         let callback_desired = desired.clone();
@@ -1647,7 +1520,7 @@ fn launch(app_handle: &AppHandle, my_gen: u64, desired: EffectiveSettings) {
     // persisted catalog there. A working previous runtime is left untouched.
     let mut active_desired = desired.clone();
     let mut cold_source_error = None;
-    let candidate = match build_candidate(&workspace, &desired, my_gen, &log_path) {
+    let candidate = match build_candidate(&workspace, &desired, my_gen, &|message| log_to(&log_path, message)) {
         Ok(candidate) => candidate,
         Err(error) => {
             if resources_arc.lock().unwrap().is_some() {
@@ -1670,7 +1543,9 @@ fn launch(app_handle: &AppHandle, my_gen: u64, desired: EffectiveSettings) {
             );
             cold_source_error = Some(error);
             active_desired.sources.clear();
-            match build_candidate(&workspace, &active_desired, my_gen, &log_path) {
+            match build_candidate(&workspace, &active_desired, my_gen, &|message| {
+                log_to(&log_path, message)
+            }) {
                 Ok(candidate) => candidate,
                 Err(recovery_error) => {
                     publish_launch_failure(
@@ -2481,6 +2356,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{EffectiveSource, RuleSnapshot};
 
     fn read_tauri_conf() -> serde_json::Value {
         let conf_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
@@ -2607,7 +2483,7 @@ mod tests {
                 fallback_to_free_port: true,
                 shortcuts: settings::default_shortcut_entries(),
             };
-            let candidate = build_candidate(&workspace, &effective, generation, "").unwrap();
+            let candidate = build_candidate(&workspace, &effective, generation, &|_| {}).unwrap();
             assert_eq!(
                 candidate
                     .root
@@ -2681,7 +2557,7 @@ mod tests {
             fallback_to_free_port: true,
             shortcuts: settings::default_shortcut_entries(),
         };
-        let error = build_candidate(&workspace, &effective, 9, "").unwrap_err();
+        let error = build_candidate(&workspace, &effective, 9, &|_| {}).unwrap_err();
         assert!(error.contains("source 'second' candidate generation failed"));
         assert_eq!(
             fs::read_to_string(live_docs.join("served.mdx")).unwrap(),

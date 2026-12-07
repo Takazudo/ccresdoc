@@ -11,6 +11,7 @@ description = "Cloud test boundary: compiles the Tauri host's platform-independe
 path = "src/lib.rs"
 
 [dependencies]
+ccresdoc-claude-md = { path = "../ccresdoc-claude-md" }
 globset = "0.4"
 html5ever = "0.38"
 serde = { version = "1", features = ["derive"] }

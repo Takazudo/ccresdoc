@@ -8,5 +8,9 @@
 pub mod appearance;
 #[path = "../../../src-tauri/src/runtime.rs"]
 pub mod runtime;
+#[path = "../../../src-tauri/src/search_index_publication.rs"]
+pub mod search_index_publication;
 #[path = "../../../src-tauri/src/settings.rs"]
 pub mod settings;
+#[path = "../../../src-tauri/src/source_publication.rs"]
+pub mod source_publication;
