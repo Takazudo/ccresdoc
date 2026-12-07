@@ -37,6 +37,37 @@ DARWIN_PACKAGE=""
 DARWIN_RELATIVE_PATH=""
 DARWIN_SIZE=""
 DARWIN_SHA256=""
+# Shared with probe-tauri-runtime.mjs, probe-native-runtime.mjs and
+# confirm-hydration-readiness.mjs so fixed-port probes never overlap.
+PORT_LOCK="${TMPDIR:-/tmp}"
+PORT_LOCK="${PORT_LOCK%/}/ccresdoc-runtime-port-4892.lock"
+PORT_LOCK_HELD=0
+
+release_port_lock() {
+  if [[ "$PORT_LOCK_HELD" = "1" ]]; then
+    rm -rf "$PORT_LOCK"
+    PORT_LOCK_HELD=0
+  fi
+}
+
+acquire_port_lock() {
+  local owner_pid=""
+  if ! mkdir "$PORT_LOCK" 2>/dev/null; then
+    owner_pid="$(node -e 'try { process.stdout.write(String(require(process.argv[1]).pid ?? "")) } catch {}' "$PORT_LOCK/owner.json")"
+    if [[ ! "$owner_pid" =~ ^[0-9]+$ ]]; then
+      echo "fixed-port runtime probe lock is initializing or invalid" >&2
+      exit 1
+    fi
+    if kill -0 "$owner_pid" 2>/dev/null; then
+      echo "fixed-port runtime probe already running (pid $owner_pid)" >&2
+      exit 1
+    fi
+    rm -rf "$PORT_LOCK"
+    mkdir "$PORT_LOCK"
+  fi
+  printf '{"pid":%s,"port":4892}\n' "$$" > "$PORT_LOCK/owner.json"
+  PORT_LOCK_HELD=1
+}
 
 cleanup() {
   local status=$?
@@ -46,6 +77,7 @@ cleanup() {
   if [[ "$status" != 0 && -f "$HOST_LOG" ]]; then tail -200 "$HOST_LOG" >&2; fi
   probe_save_logs package || status=1
   probe_remove_directory || status=1
+  release_port_lock
   exit "$status"
 }
 trap cleanup EXIT
@@ -70,6 +102,7 @@ else
 fi
 
 probe_bundle "$APP_PATH"
+acquire_port_lock
 # A browser may retain a CLOSE_WAIT client socket after a prior run. Only a
 # listener would conflict with the app-owned loopback server.
 test -z "$(lsof -nP -tiTCP:4892 -sTCP:LISTEN 2>/dev/null || true)"
@@ -143,7 +176,7 @@ for RUN in 1 2; do
   # Launch through LaunchServices so Tauri resolves the app bundle's resource
   # directory. Running Contents/MacOS/ccresdoc directly lacks NSBundle context
   # and fails before it can copy the staged runtime workspace.
-  probe_launch --env "PATH=$SENTINEL_DIR:$PATH"
+  probe_launch --env "PATH=$SENTINEL_DIR:$PATH" --env "ZFB_DEV_BOOT_LAZY=1"
   READY=0
   for _ in $(seq 1 300); do
     probe_host_alive || probe_find_host || true

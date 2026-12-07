@@ -12,11 +12,14 @@ function run([action, bundle, pid]) {
   const apps = matchingApps();
   if (action === "list") return String(apps.count);
 
+  // URLByResolvingSymlinksInPath strips a leading /private for existing paths,
+  // while callers pass `pwd -P` paths that keep it; resolve both sides alike.
+  const resolve = (url) => ObjC.unwrap(url.URLByResolvingSymlinksInPath.path);
+  const wanted = resolve($.NSURL.fileURLWithPath(bundle));
   const pids = [];
   for (let i = 0; i < apps.count; i++) {
     const app = apps.objectAtIndex(i);
-    const path = ObjC.unwrap(app.bundleURL.URLByResolvingSymlinksInPath.path);
-    if (path !== bundle) continue;
+    if (resolve(app.bundleURL) !== wanted) continue;
     pids.push(app.processIdentifier);
     if (action === "quit" && app.processIdentifier === Number(pid)) {
       return app.terminate ? "requested" : "refused";

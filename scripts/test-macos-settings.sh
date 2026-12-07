@@ -369,7 +369,7 @@ test "$(shasum -a 256 "$CONFIG_PATH" | awk '{print $1}')" = "$future_hash"
 quit_released 4892
 foreign_alive
 
-node --input-type=module - "$CONFIG_PATH" "$AUTHORED_SOURCE" "$PROBE_HOME" "$PROBE_DIR" "$PROBE_XDG" "$FOREIGN_PORT" "$FALLBACK_EFFECTIVE" "$SECOND_EFFECTIVE" <<'NODE'
+node --input-type=module - "$CONFIG_PATH" "$AUTHORED_SOURCE" "$PROBE_HOME" "$PROBE_DIR/tmp" "$PROBE_XDG" "$FOREIGN_PORT" "$FALLBACK_EFFECTIVE" "$SECOND_EFFECTIVE" <<'NODE'
 const [configPath, source, home, tempDir, xdgConfigHome, preferred, effective, secondEffective] = process.argv.slice(2);
 console.log(JSON.stringify({
   status: "passed",

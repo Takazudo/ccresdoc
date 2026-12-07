@@ -225,8 +225,10 @@ bash scripts/test-macos-acceptance.sh "$app_path" "$evidence_dir"
 
 The runner records the source SHA, host and tool versions, absolute bundle
 path, executables, full contents fingerprint, and runtime workspace token and
-digest. It runs these commands in order and compares bundle identity after
-each checker, including a failed checker.
+digest. It refuses a checkout with uncommitted changes, runs these commands in
+order, compares bundle identity after each checker (including a failed one),
+keeps running after a failure so every checker leaves evidence, and exits with
+the first failing status.
 
 ```bash
 bash scripts/test-macos-package.sh --existing-bundle "$app_path"

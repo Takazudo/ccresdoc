@@ -17,10 +17,14 @@ on run argv
     tell (first application process whose unix id is targetPID)
       set frontmost to true
       if (count of windows) = 0 then error "CCResDoc has no window"
+      repeat with attempt from 1 to 50
+        if frontmost then exit repeat
+        delay 0.1
+      end repeat
 
       -- ⌘K must be dispatched by AppKit/WebKit, rather than by clicking the
       -- header button.  The bounded wait also covers a cold WebView AX tree.
-      if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
+      if not frontmost then error "Probe-owned CCResDoc did not become frontmost"
       keystroke "k" using command down
       set searchDialog to my wait_for_search_dialog(front window, 150)
       if searchDialog is missing value then error "Command-K did not expose the Search dialog in Accessibility"

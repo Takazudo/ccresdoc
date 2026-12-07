@@ -237,3 +237,25 @@ probe_stop_sidecar
   assert.match(result.stderr, /ownership.*ambiguous/);
   assert.doesNotThrow(() => process.kill(child.pid, 0));
 });
+
+test("native helper resolves the requested bundle like the running app's bundle URL", () => {
+  // NSURL strips /private from existing paths while callers pass `pwd -P`
+  // paths; comparing differently-resolved sides misses TMPDIR bundles.
+  const helper = readFileSync(resolve(root, "scripts/lib/macos-probe-app.js"), "utf8");
+  assert.match(helper, /const wanted = resolve\(\$\.NSURL\.fileURLWithPath\(bundle\)\)/);
+  assert.match(helper, /resolve\(app\.bundleURL\) !== wanted/);
+});
+
+test("acceptance runner records every checker, refuses a dirty tree, and package probe holds the port lock", () => {
+  const runner = readFileSync(resolve(root, "scripts/test-macos-acceptance.sh"), "utf8");
+  for (const name of ["package", "settings", "launch"]) {
+    assert.match(runner, new RegExp(`run_evidenced_check ${name} .*\\|\\| \\{ status=\\$\\?;`));
+  }
+  assert.match(runner, /exit "\$overall"$/m);
+  assert.match(runner, /git status --porcelain/);
+  const pkg = readFileSync(resolve(root, "scripts/test-macos-package.sh"), "utf8");
+  assert.match(pkg, /ccresdoc-runtime-port-4892\.lock/);
+  assert.match(pkg, /^acquire_port_lock$/m);
+  assert.match(pkg, /^  release_port_lock$/m);
+  assert.match(pkg, /--env "ZFB_DEV_BOOT_LAZY=1"/);
+});
