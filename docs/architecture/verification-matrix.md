@@ -1,6 +1,6 @@
 # CCResDoc architecture and verification contract
 
-CCResDoc uses the published zfb 7.2.0 family and `@takazudo/zudo-doc` 14.0.0.
+CCResDoc uses the published zfb 8.1.5 family and `@takazudo/zudo-doc` 15.0.3.
 The main WebView serves documentation for the active source catalog.
 
 ## Landing and readiness
@@ -233,9 +233,10 @@ Every response is checked for absolute temporary paths, and each page for the
 other source's content. Adds and deletes take zfb's full SSR rebundle (about
 10-20 s), not the fast path; only in-place body edits skip it. During the add
 rebundle, pages answer at once with the previous revision. During a delete
-rebundle, zfb may hold a request until publication and answer it then; zfb
-7.2.0 behaves the same. Swapping the whole mount directory instead holds adds
-too, and on 7.2.0 it answered `/docs/` with a transient 404. The probe asserts
+rebundle, zfb may hold a request until publication and answer it then; the
+previous toolchain behaved the same. Swapping the whole mount directory
+instead holds adds too, and once answered `/docs/` with a transient 404, which
+is why kept mounts are promoted file by file. The probe asserts
 200 and one of those two outcomes for each page. The packaged launch gate
 therefore judges page health after the host's own `watch[...] republished` log
 line, which follows its readiness probe, not right after search publication.

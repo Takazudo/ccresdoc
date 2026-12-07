@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Portable runtime-content acceptance (Takazudo/zudo-front-builder#4903).
+// Portable runtime-content acceptance.
 //
 // One native `zfb dev` (Rust/V8, plugins: [], Node-free) serves a copy of the
 // staged runtime workspace for the whole run. Each source revision is
@@ -204,12 +204,28 @@ function until(predicate, label, timeoutMs = 120_000) {
 // ── publication ─────────────────────────────────────────────────────────────
 let driver;
 let generation = 0;
-function publish() {
+// Async, so zfb's stderr and SSE events keep their arrival time while the
+// driver promotes; the commit instant is the driver's exit.
+async function publish() {
   generation += 1;
-  const run = spawnSync(driver, [workspace, configPath, home, String(generation)], { encoding: "utf8" });
-  const result = JSON.parse(run.stdout.trim());
-  assert.equal(run.status === 0 ? "committed" : "failed", result.status);
-  return { ...result, committedAt: performance.now() };
+  const child = spawn(driver, [workspace, configPath, home, String(generation)], { stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  const status = await new Promise((done, fail) => {
+    child.once("error", fail);
+    child.once("close", (code) => done(code));
+  });
+  const committedAt = performance.now();
+  let result;
+  try {
+    result = JSON.parse(stdout.trim());
+  } catch {
+    throw new Error(`runtime-content driver exited ${status} without a result\nstdout: ${stdout}\nstderr: ${stderr}`);
+  }
+  assert.equal(status === 0 ? "committed" : "failed", result.status, `driver exited ${status}\nstderr: ${stderr}`);
+  return { ...result, committedAt };
 }
 
 /** Wait for zfb's first page event after `commit`, then return tick facts. */
@@ -230,7 +246,7 @@ async function published(commit) {
  * A structural change costs zfb a full SSR rebundle. While it runs, a request
  * must get either the previous revision (a created document: zfb keeps
  * serving) or be held and answered after publication (a removed document: zfb
- * holds requests until the rebundle ends, on 7.2.0 and 8.1.5 alike). It must
+ * holds requests until the rebundle ends). It must
  * never get an error or a 404 for a page that exists in both revisions.
  */
 const STRUCTURAL_TICK_ANSWER_MS = 3_000;
@@ -320,7 +336,7 @@ async function main() {
   // management article come up and recovery is possible.
   const asRoot = process.getuid?.() === 0;
   chmodSync(locked, 0o000);
-  const firstFailure = publish();
+  const firstFailure = await publish();
   if (!asRoot) assert.equal(firstFailure.status, "failed", "an unreadable source file must fail generation");
   chmodSync(locked, 0o644);
 
@@ -349,7 +365,7 @@ async function main() {
 
   // Recovery: both sources publish together.
   {
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     const tick = await published(commit);
     const alpha = await once("recovery", "/docs/alpha-notes/");
@@ -371,7 +387,7 @@ async function main() {
   // Single committed file update: same server, no SSR rebundle, first GET.
   {
     skill(alphaRoot, "edited", "Edited Probe", `Updated alpha body ${term("updated")}.`);
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     assert.deepEqual(commit.summary.created_files, []);
     assert.deepEqual(commit.summary.removed_files, []);
@@ -410,7 +426,7 @@ async function main() {
   // Addition.
   {
     note(betaRoot, "guide/added.md", "Beta Added", `Added beta body ${term("added")}.`);
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     const duringTick = await duringStructuralTick(commit, { removal: false });
     const tick = await published(commit);
@@ -429,7 +445,7 @@ async function main() {
   // Deletion.
   {
     rmSync(join(betaRoot, "guide", "added.md"));
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     const duringTick = await duringStructuralTick(commit, { removal: true });
     const tick = await published(commit);
@@ -452,7 +468,7 @@ async function main() {
     lastMarker = beforeLanding.body.match(/data-ccresdoc-generation="([^"]+)"/)[1];
     skill(alphaRoot, "locked", "Locked Probe", `Must never publish ${term("locked")}.`);
     chmodSync(join(alphaRoot, "skills", "locked", "SKILL.md"), 0o000);
-    const failure = publish();
+    const failure = await publish();
     if (asRoot) {
       record("generation failure keeps previous revision", { skippedAsRoot: true });
     } else {
@@ -473,7 +489,7 @@ async function main() {
 
   // Recovery after failure.
   {
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     const tick = await published(commit);
     const page = await once("failure-recovery", "/docs/alpha-notes/skills/locked/");
@@ -488,7 +504,7 @@ async function main() {
   // Zero enabled sources.
   {
     writeConfig({ alpha: false, beta: false });
-    const commit = publish();
+    const commit = await publish();
     assert.equal(commit.status, "committed");
     assert.deepEqual(Object.keys(commit.mounts), []);
     const tick = await published(commit);

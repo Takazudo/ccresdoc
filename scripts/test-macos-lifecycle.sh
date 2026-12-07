@@ -394,7 +394,7 @@ TOML
 }
 
 republish_count() {
-  grep -c 'watch\[[0-9]*\]: source .* republished' "$HOST_LOG" 2>/dev/null || true
+  grep -c "watch\[[0-9]*\]: source ${1:-.*} republished" "$HOST_LOG" 2>/dev/null || true
 }
 
 index_has() {
@@ -412,8 +412,9 @@ landing_marker() {
 # Edit both sources at once, then wait for the host's next republish and for
 # both terms in search. Both landings must name the same generation marker.
 concurrent_edit() {
-  local port="$1" label="$2" claude_term="$3" codex_term="$4" before attempt claude_marker codex_marker
-  before="$(republish_count)"
+  local port="$1" label="$2" claude_term="$3" codex_term="$4" claude_before codex_before attempt claude_marker codex_marker
+  claude_before="$(republish_count "$SOURCE_ID")"
+  codex_before="$(republish_count codex-source)"
   local claude_writer codex_writer
   write_launch_skill "$label" "$claude_term" &
   claude_writer=$!
@@ -422,7 +423,9 @@ concurrent_edit() {
   # Never a bare wait: the foreign fixtures and LaunchServices waiter are jobs too.
   wait "$claude_writer" "$codex_writer"
   for attempt in $(seq 1 180); do
-    if (( $(republish_count) > before )) && index_has "$port" "$SOURCE_ID" "$claude_term" &&
+    # Each source's own watcher must finish, or a still-queued generation-1
+    # callback could log after the next generation starts.
+    if (( $(republish_count "$SOURCE_ID") > claude_before && $(republish_count codex-source) > codex_before )) && index_has "$port" "$SOURCE_ID" "$claude_term" &&
        index_has "$port" codex-source "$codex_term"; then
       claude_marker="$(landing_marker "$port" "$SOURCE_MOUNT")"
       codex_marker="$(landing_marker "$port" codex-notes)"
