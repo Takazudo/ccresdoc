@@ -54,8 +54,17 @@ on run argv
         if (current date) > saveDeadline then error "Preferred port never read " & newPort & " with Save enabled (saw " & fieldValue & ")"
         delay 0.1
       end repeat
-      perform action "AXPress" of saveButton
-      return "Settings Save pressed with preferred port " & newPort
+      -- submit() drops a press that lands while a per-keystroke validation
+      -- is still running. An accepted press makes the form busy, which
+      -- disables Cancel for the apply; press again until that is observed.
+      repeat with pressAttempt from 1 to 5
+        if enabled of saveButton then perform action "AXPress" of saveButton
+        repeat with attempt from 1 to 30
+          if not (my cancel_enabled(settingsWindow)) then return "Settings Save accepted with preferred port " & newPort & " (press " & pressAttempt & ")"
+          delay 0.1
+        end repeat
+      end repeat
+      error "Settings never started applying preferred port " & newPort
     end tell
   end tell
 end run
