@@ -248,8 +248,10 @@ bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app
 ```
 
 It runs `cold-quit`, `cold-cancel` (main-window close), `rebuild-quit` (Quit
-while a Settings port change recompiles) and `supersede` (two Settings applies
-back to back) with a foreign process and listener alive throughout and Node as
+while a Settings port change recompiles), `supersede` (two Settings applies
+back to back) and `watchers` (issue #175: simultaneous Claude Code and Codex
+source edits publish under one generation marker, and after a Settings
+restart no superseded watcher logs or publishes) with a foreign process and listener alive throughout and Node as
 a failing sentinel. It records PID, PPID and PGID tables and teardown times,
 and requires every owned group to exit within 5 s.
 

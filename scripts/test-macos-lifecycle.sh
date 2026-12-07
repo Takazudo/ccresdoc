@@ -15,6 +15,10 @@ set -euo pipefail
 #   supersede     Two Settings applies back to back; the superseded
 #                 generation's group exits while the app keeps running, and the
 #                 final generation becomes ready.
+#   watchers      Two sources (Claude Code and Codex rules) edited at the same
+#                 instant publish together under one generation; after a
+#                 Settings restart, only the new generation's watchers publish
+#                 (issue #175).
 # A foreign process and a foreign loopback listener started beforehand must
 # survive every scenario. Node is a failing sentinel on PATH, and no owned
 # group may contain a Node or plugin-host process at any sample. Teardown is
@@ -26,14 +30,14 @@ source "$SCRIPT_DIR/lib/launch-fixture.sh"
 
 usage() {
   echo "Usage: bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app [scenario...]"
-  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede (default: all)"
+  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede watchers (default: all)"
 }
 if [[ "${1:-}" == --help ]]; then usage; exit 0; fi
 if [[ "${1:-}" != --bundle || $# -lt 2 ]]; then usage >&2; exit 2; fi
 APP_PATH="$2"
 shift 2
 SCENARIOS=("$@")
-if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede); fi
+if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede watchers); fi
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "SKIP lifecycle: requires macOS arm64" >&2
   exit 77
@@ -256,6 +260,7 @@ begin_scenario() {
   SEEN_GROUPS=()
   SIDECAR_PID=""
   prepare_launch_fixture
+  if [[ "$SCENARIO" == watchers ]]; then add_codex_source "ccresdoccodexinitial$RANDOM"; fi
   mkdir -p "$PROBE_DIR/sentinel-bin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %q\nexit 97\n' "$PROBE_DIR/node-invocations.log" > "$PROBE_DIR/sentinel-bin/node"
   chmod +x "$PROBE_DIR/sentinel-bin/node"
@@ -366,6 +371,100 @@ scenario_supersede() {
   end_scenario "supersede: generations $first/$second exited ${t} ms after generation $third spawned; final ready on $p3; quit teardown ${TEARDOWN_GROUPS_MS} ms"
 }
 
+add_codex_source() {
+  CODEX_ROOT="$PROBE_DIR/codex"
+  mkdir -p "$CODEX_ROOT"
+  printf '# Codex probe\n\nCodex watcher marker %s.\n' "$1" > "$CODEX_ROOT/AGENTS.md"
+  cat >> "$CONFIG_PATH" <<TOML
+
+[[document_sources]]
+id = "codex-source"
+label = "Synthetic Codex Notes"
+enabled = true
+root = $(node -p 'JSON.stringify(process.argv[1])' "$CODEX_ROOT")
+mount = "codex-notes"
+
+[document_sources.scan_root]
+kind = "same"
+
+[document_sources.rules]
+kind = "codex"
+definition_version = 1
+TOML
+}
+
+republish_count() {
+  grep -c 'watch\[[0-9]*\]: source .* republished' "$HOST_LOG" 2>/dev/null || true
+}
+
+index_has() {
+  local port="$1" source_id="$2" term="$3"
+  curl -fsS --max-time 3 "http://127.0.0.1:$port/docs/search-index.json" 2>/dev/null |
+    jq -e --arg prefix "$source_id:" --arg term "$term" \
+      'any(.[]; (.id | startswith($prefix)) and ([.title, .description, .body] | join(" ") | contains($term)))' >/dev/null
+}
+
+landing_marker() {
+  curl -fsS --max-time 5 "http://127.0.0.1:$1/docs/$2/" 2>/dev/null |
+    sed -n 's/.*data-ccresdoc-generation="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Edit both sources at once, then wait for the host's next republish and for
+# both terms in search. Both landings must name the same generation marker.
+concurrent_edit() {
+  local port="$1" label="$2" claude_term="$3" codex_term="$4" before attempt claude_marker codex_marker
+  before="$(republish_count)"
+  local claude_writer codex_writer
+  write_launch_skill "$label" "$claude_term" &
+  claude_writer=$!
+  printf '# Codex probe\n\nCodex watcher marker %s.\n' "$codex_term" > "$CODEX_ROOT/AGENTS.md" &
+  codex_writer=$!
+  # Never a bare wait: the foreign fixtures and LaunchServices waiter are jobs too.
+  wait "$claude_writer" "$codex_writer"
+  for attempt in $(seq 1 180); do
+    if (( $(republish_count) > before )) && index_has "$port" "$SOURCE_ID" "$claude_term" &&
+       index_has "$port" codex-source "$codex_term"; then
+      claude_marker="$(landing_marker "$port" "$SOURCE_MOUNT")"
+      codex_marker="$(landing_marker "$port" codex-notes)"
+      if [[ -n "$claude_marker" && "$claude_marker" == "$codex_marker" ]]; then
+        CONCURRENT_MARKER="$claude_marker"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  echo "error: concurrent Claude/Codex edits ($label) never published together under one generation" >&2
+  return 1
+}
+
+scenario_watchers() {
+  local first p2 switch_line stale
+  begin_scenario "watchers"
+  wait_new_sidecar "" "initial"
+  first="$SIDECAR_PID"
+  wait_ready "$(sidecar_port)"
+  concurrent_edit 4892 concurrent-one "ccresdocclaudeone$RANDOM" "ccresdoccodexone$RANDOM"
+  local marker_one="$CONCURRENT_MARKER"
+  p2="$(free_port)"
+  osascript "$SCRIPT_DIR/assert-app-settings-port.applescript" "$APP_PID" "$p2"
+  wait_new_sidecar "$first" "generation switch"
+  wait_ready "$p2" || { echo "error: generation 2 never became ready on $p2" >&2; return 1; }
+  switch_line="$(grep -n 'launch\[2\]: start' "$HOST_LOG" | head -n 1 | cut -d: -f1)"
+  [[ "$switch_line" =~ ^[0-9]+$ ]] || { echo "error: no generation 2 launch in the host log" >&2; return 1; }
+  concurrent_edit "$p2" concurrent-two "ccresdocclaudetwo$RANDOM" "ccresdoccodextwo$RANDOM"
+  stale="$(tail -n +"$switch_line" "$HOST_LOG" | grep -E 'watch\[[0-9]+\]' | grep -v 'watch\[2\]' || true)"
+  if [[ -n "$stale" ]]; then
+    echo "error: a superseded generation's watcher published after the switch: $stale" >&2
+    return 1
+  fi
+  [[ "$CONCURRENT_MARKER" != "$marker_one" ]] || { echo "error: generation marker did not advance across publications" >&2; return 1; }
+  snapshot "watchers after generation switch"
+  app_quit_now
+  measure_teardown "$(now_ms)" 0
+  assert_port_released 4892 "$p2"
+  end_scenario "watchers: concurrent Claude+Codex edits published under one marker in generation 1 and 2; no generation-1 watcher output after the switch"
+}
+
 start_foreign
 for SCENARIO in "${SCENARIOS[@]}"; do
   case "$SCENARIO" in
@@ -373,6 +472,7 @@ for SCENARIO in "${SCENARIOS[@]}"; do
     cold-cancel) scenario_cold cancel ;;
     rebuild-quit) scenario_rebuild_quit ;;
     supersede) scenario_supersede ;;
+    watchers) scenario_watchers ;;
     *) echo "error: unknown scenario $SCENARIO" >&2; exit 2 ;;
   esac
 done
