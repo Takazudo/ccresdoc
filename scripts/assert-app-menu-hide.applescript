@@ -153,7 +153,20 @@ on run argv
       delay 0.1
     end repeat
     if not settingsOpenedAndFocused then error "Command-comma did not expose CCResDoc Settings as the front window"
-    delay 0.2
+    -- settings-shell.mjs ignores Escape while it is loading (state.busy), and
+    -- it reloads on open and on focus. Its Cancel button is disabled exactly
+    -- while busy, so wait for an enabled Cancel before the native Escape.
+    set settingsIdle to false
+    repeat with attempt from 1 to 150
+      try
+        if my settings_cancel_enabled(window "CCResDoc Settings") then
+          set settingsIdle to true
+          exit repeat
+        end if
+      end try
+      delay 0.1
+    end repeat
+    if not settingsIdle then error "CCResDoc Settings never became idle (Cancel stayed disabled or absent)"
     if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
     key code 53
     set settingsClosed to false
@@ -235,3 +248,28 @@ on run argv
   end tell
 end tell
 end run
+
+on settings_cancel_enabled(settingsWindow)
+  tell application "System Events"
+    try
+      repeat with element in (entire contents of settingsWindow)
+        set element to contents of element
+        try
+          if (role of element as text) is "AXButton" then
+            set label to ""
+            try
+              set label to (title of element as text)
+            end try
+            if label is "" then
+              try
+                set label to (description of element as text)
+              end try
+            end if
+            if label is "Cancel" then return (enabled of element)
+          end if
+        end try
+      end repeat
+    end try
+  end tell
+  return false
+end settings_cancel_enabled

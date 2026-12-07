@@ -25,7 +25,21 @@ on run argv
         if toggleSlot is not missing value then exit repeat
         delay 0.1
       end repeat
-      if toggleSlot is missing value then error "hydrated appearance ThemeToggle was not exposed by WebKit"
+      if toggleSlot is missing value then error "appearance ThemeToggle was not exposed by WebKit"
+      -- The server-rendered trigger already carries its label but stays
+      -- aria-disabled (AX enabled = false) until the island hydrates and
+      -- syncs the stored preference. Read the mode only after that.
+      set hydrated to false
+      repeat with attempt from 1 to 150
+        try
+          if enabled of (my trigger_of(toggleSlot)) then
+            set hydrated to true
+            exit repeat
+          end if
+        end try
+        delay 0.1
+      end repeat
+      if not hydrated then error "appearance ThemeToggle never left its pending (disabled) state"
 
       set beforeLabel to my trigger_label(toggleSlot)
       set beforeMode to my mode_of(beforeLabel)

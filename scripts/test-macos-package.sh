@@ -58,12 +58,18 @@ acquire_port_lock() {
       echo "fixed-port runtime probe lock is initializing or invalid" >&2
       exit 1
     fi
-    if kill -0 "$owner_pid" 2>/dev/null; then
+    # `ps` treats a live owner we cannot signal (EPERM) as alive, as the JS
+    # probes do; `kill -0` would not.
+    if ps -p "$owner_pid" >/dev/null 2>&1; then
       echo "fixed-port runtime probe already running (pid $owner_pid)" >&2
       exit 1
     fi
-    rm -rf "$PORT_LOCK"
-    mkdir "$PORT_LOCK"
+    # Move the stale lock aside atomically so a racing contender cannot delete
+    # a lock another probe has just re-created.
+    local stale="$PORT_LOCK.stale.$$"
+    mv "$PORT_LOCK" "$stale" 2>/dev/null || { echo "fixed-port runtime probe lock changed while recovering" >&2; exit 1; }
+    rm -rf "$stale"
+    mkdir "$PORT_LOCK" || { echo "fixed-port runtime probe lock was taken while recovering" >&2; exit 1; }
   fi
   printf '{"pid":%s,"port":4892}\n' "$$" > "$PORT_LOCK/owner.json"
   PORT_LOCK_HELD=1

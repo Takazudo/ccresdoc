@@ -249,8 +249,9 @@ test("native helper resolves the requested bundle like the running app's bundle 
 test("acceptance runner records every checker, refuses a dirty tree, and package probe holds the port lock", () => {
   const runner = readFileSync(resolve(root, "scripts/test-macos-acceptance.sh"), "utf8");
   for (const name of ["package", "settings", "launch"]) {
-    assert.match(runner, new RegExp(`run_evidenced_check ${name} .*\\|\\| \\{ status=\\$\\?;`));
+    assert.match(runner, new RegExp(`^checked ${name} `, "m"));
   }
+  assert.match(runner, /CONTAMINATED/);
   assert.match(runner, /exit "\$overall"$/m);
   assert.match(runner, /git status --porcelain/);
   const pkg = readFileSync(resolve(root, "scripts/test-macos-package.sh"), "utf8");
@@ -281,4 +282,5 @@ test("Accessibility scripts match the shipped find-bar and appearance-menu label
   const theme = readFileSync(resolve(root, "scripts/assert-app-theme-toggle.applescript"), "utf8");
   assert.match(theme, /starts with "Appearance: "/);
   assert.match(theme, /"AXMenuItem"/);
+  assert.match(theme, /enabled of \(my trigger_of\(toggleSlot\)\)/);
 });

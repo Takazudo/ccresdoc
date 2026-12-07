@@ -35,9 +35,24 @@ echo "Native acceptance evidence: $CCRESDOC_EVIDENCE_DIR"
 } > "$CCRESDOC_EVIDENCE_DIR/host.log" 2>&1
 node "$IDENTITY_SCRIPT" "$APP_PATH" "$REVISION" > "$CCRESDOC_EVIDENCE_DIR/bundle.identity.json"
 
-# Run every checker so each leaves evidence; exit with the first failure.
+# Run every checker so each leaves evidence; exit with the first failure. A
+# checker that would start beside a leftover app or 4892 listener is recorded
+# as contaminated (exit 78) instead of blaming it for the earlier failure.
 overall=0
-run_evidenced_check package bash scripts/test-macos-package.sh --existing-bundle "$APP_PATH" || { status=$?; (( overall )) || overall=$status; }
-run_evidenced_check settings env "CCRESDOC_SETTINGS_APP=$APP_PATH" pnpm run test:macos-settings || { status=$?; (( overall )) || overall=$status; }
-run_evidenced_check launch bash scripts/test-launch.sh --bundle "$APP_PATH" --controls || { status=$?; (( overall )) || overall=$status; }
+checked() {
+  local name="$1" status=0
+  shift
+  if [[ "$(native_app list)" != 0 || -n "$(lsof -nP -tiTCP:4892 -sTCP:LISTEN 2>/dev/null || true)" ]]; then
+    echo "CONTAMINATED $name: a CCResDoc instance or port-4892 listener remains from an earlier checker" |
+      tee "$CCRESDOC_EVIDENCE_DIR/$name.log" >&2
+    printf '78\n' > "$CCRESDOC_EVIDENCE_DIR/$name.exit"
+    status=78
+  else
+    run_evidenced_check "$name" "$@" || status=$?
+  fi
+  if (( status != 0 && overall == 0 )); then overall=$status; fi
+}
+checked package bash scripts/test-macos-package.sh --existing-bundle "$APP_PATH"
+checked settings env "CCRESDOC_SETTINGS_APP=$APP_PATH" pnpm run test:macos-settings
+checked launch bash scripts/test-launch.sh --bundle "$APP_PATH" --controls
 exit "$overall"
