@@ -1141,6 +1141,14 @@ fn publish_launch_failure(
     );
 }
 
+/// How a watcher rebuild ended when it did not fail.
+#[derive(Debug, PartialEq, Eq)]
+enum WatchOutcome {
+    Published,
+    /// A newer generation took over; nothing of this rebuild stays published.
+    Superseded,
+}
+
 fn rebuild_watched_sources(
     app_handle: &AppHandle,
     desired: &EffectiveSettings,
@@ -1148,22 +1156,23 @@ fn rebuild_watched_sources(
     docs_dir: &Path,
     generation: u64,
     log_path: &str,
-) -> Result<(), String> {
+) -> Result<WatchOutcome, String> {
     if !watcher_publication_allowed(app_handle, generation) {
-        return Ok(());
+        return Ok(WatchOutcome::Superseded);
     }
     let candidate = build_candidate(workspace, desired, generation, &|message| {
         log_to(log_path, message)
     })?;
     if !watcher_publication_allowed(app_handle, generation) {
-        return Ok(());
+        return Ok(WatchOutcome::Superseded);
     }
     // Promotion and search publication commit one revision together; a
     // superseded watcher generation restores the previous revision.
     let journal = promote_and_publish(workspace, &candidate, "watch-backup")
         .map_err(|error| format!("watch {error}"))?;
     if !watcher_publication_allowed(app_handle, generation) {
-        return rollback_source_and_republish(journal, workspace, docs_dir);
+        return rollback_source_and_republish(journal, workspace, docs_dir)
+            .map(|()| WatchOutcome::Superseded);
     }
     let mounts = candidate
         .source_mounts
@@ -1186,6 +1195,10 @@ fn rebuild_watched_sources(
             )
         },
     );
+    if ready == ReadyResult::Superseded {
+        return rollback_source_and_republish(journal, workspace, docs_dir)
+            .map(|()| WatchOutcome::Superseded);
+    }
     if ready != ReadyResult::Ready {
         return Err(format!(
             "watch readiness failed: {ready:?}; {}",
@@ -1195,7 +1208,8 @@ fn rebuild_watched_sources(
         ));
     }
     if !watcher_publication_allowed(app_handle, generation) {
-        return rollback_source_and_republish(journal, workspace, docs_dir);
+        return rollback_source_and_republish(journal, workspace, docs_dir)
+            .map(|()| WatchOutcome::Superseded);
     }
     journal
         .commit()
@@ -1206,7 +1220,7 @@ fn rebuild_watched_sources(
             .as_mut()
             .filter(|runtime| runtime.generation == generation)
         else {
-            return Ok(());
+            return Ok(WatchOutcome::Superseded);
         };
         let recovered = runtime.effective.sources != desired.sources;
         runtime.marker.clone_from(&candidate.marker);
@@ -1230,7 +1244,7 @@ fn rebuild_watched_sources(
         .runtime
         .publish_generated(candidate.counts.clone(), generation);
     state.runtime.clear_watch_failure(generation);
-    Ok(())
+    Ok(WatchOutcome::Published)
 }
 
 fn start_resource_watchers(
@@ -1273,9 +1287,13 @@ fn start_resource_watchers(
                         generation,
                         &callback_log,
                     ) {
-                        Ok(()) => log_to(
+                        Ok(WatchOutcome::Published) => log_to(
                             &callback_log,
                             &format!("watch[{generation}]: source {source_id} republished"),
+                        ),
+                        Ok(WatchOutcome::Superseded) => log_to(
+                            &callback_log,
+                            &format!("watch[{generation}]: source {source_id} superseded; rebuild withdrawn"),
                         ),
                         Err(error) => {
                             callback_app
