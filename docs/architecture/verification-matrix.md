@@ -230,8 +230,28 @@ no retry-until-success GET counts as evidence. Scenarios:
   mounts answer 404, and search has no source entries.
 
 Every response is checked for absolute temporary paths, and each page for the
-other source's content. Adds and deletes take zfb's full page refresh, not
-the fast path; only in-place body edits are expected to skip the rebundle.
+other source's content. Adds and deletes take zfb's full SSR rebundle (about
+10-20 s), not the fast path; only in-place body edits skip it. During the add
+rebundle, pages answer at once with the previous revision. During a delete
+rebundle, zfb may hold a request until publication and answer it then; zfb
+7.2.0 behaves the same. Swapping the whole mount directory instead holds adds
+too, and on 7.2.0 it answered `/docs/` with a transient 404. The probe asserts
+200 and one of those two outcomes for each page. The packaged launch gate
+therefore judges page health after the host's own `watch[...] republished` log
+line, which follows its readiness probe, not right after search publication.
+
+Process lifecycle during compilation and rebuilds (issue #323) has its own
+packaged gate:
+
+```sh
+bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app
+```
+
+It runs `cold-quit`, `cold-cancel` (main-window close), `rebuild-quit` (Quit
+while a Settings port change recompiles) and `supersede` (two Settings applies
+back to back) with a foreign process and listener alive throughout and Node as
+a failing sentinel. It records PID, PPID and PGID tables and teardown times,
+and requires every owned group to exit within 5 s.
 
 ## Build once and verify the retained bundle on Mac
 

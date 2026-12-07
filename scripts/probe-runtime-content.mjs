@@ -55,6 +55,9 @@ let cleaned = false;
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
+  if (process.env.CCRESDOC_RUNTIME_CONTENT_LOG) {
+    writeFileSync(process.env.CCRESDOC_RUNTIME_CONTENT_LOG, stderrLines.map(({ at, line }) => `${Math.round(at)} ${line}`).join("\n") + "\n");
+  }
   try { chmodSync(join(alphaRoot, "skills", "locked", "SKILL.md"), 0o644); } catch {}
   rmSync(probeRoot, { recursive: true, force: true });
 }
@@ -216,10 +219,50 @@ async function published(commit) {
   const tick = stderrLines.filter(({ at }) => at > commit.committedAt && at <= event).map(({ line }) => line);
   const fast = tick.map((line) => line.match(/content-fast-path: rebundle=(skipped) documents=(\d+)|content-fast-path: rebundle=(required) reason=(.*)$/)).filter(Boolean);
   return {
+    publishMs: Math.round(event - commit.committedAt),
     tick,
     fastPath: fast.map((match) => (match[1] ? { rebundle: "skipped", documents: Number(match[2]) } : { rebundle: "required", reason: match[4] })),
     prepared: tick.flatMap((line) => line.match(/content-prepare: source=\S+ entry=(\S+)/)?.[1] ?? []),
   };
+}
+
+/**
+ * A structural change costs zfb a full SSR rebundle. While it runs, a request
+ * must get either the previous revision (a created document: zfb keeps
+ * serving) or be held and answered after publication (a removed document: zfb
+ * holds requests until the rebundle ends, on 7.2.0 and 8.1.5 alike). It must
+ * never get an error or a 404 for a page that exists in both revisions.
+ */
+const STRUCTURAL_TICK_ANSWER_MS = 3_000;
+async function duringStructuralTick(commit, { removal }) {
+  await until(() => stderrLines.some(({ at, line }) => at > commit.committedAt && /ssr-bundle: start/.test(line)), "structural tick start");
+  const timed = async (path) => {
+    const started = performance.now();
+    const response = await fetch(`${base}${path}`);
+    const body = await response.text();
+    const answeredAt = performance.now();
+    return {
+      path,
+      status: response.status,
+      ms: Math.round(answeredAt - started),
+      answeredAfterPublication: pageEvents.some((at) => at > commit.committedAt && at <= answeredAt),
+      servedNewRevision: body.includes(commit.marker),
+    };
+  };
+  const answers = await Promise.all([timed("/docs/ccresdoc/document-sources/"), timed("/docs/"), timed("/docs/beta-docs/")]);
+  for (const answer of answers) {
+    assert.equal(answer.status, 200, `${answer.path} must answer during the structural rebundle`);
+    const servedPrevious = !answer.answeredAfterPublication && answer.ms <= STRUCTURAL_TICK_ANSWER_MS;
+    if (removal) {
+      assert.ok(servedPrevious || answer.answeredAfterPublication, `${answer.path} was neither served from the previous revision nor held until publication`);
+    } else {
+      assert.ok(
+        !answer.answeredAfterPublication && answer.ms <= STRUCTURAL_TICK_ANSWER_MS,
+        `${answer.path} was held ${answer.ms} ms instead of serving the previous revision`,
+      );
+    }
+  }
+  return answers;
 }
 
 let base;
@@ -322,7 +365,7 @@ async function main() {
     assert.ok(entriesFor(index, "alpha-notes").some((entry) => entry.body?.includes(term("initial"))));
     assert.ok(entriesFor(index, "beta-docs").some((entry) => entry.body?.includes(term("beta"))));
     for (const [label, body] of [["landing", alpha.body], ["page", page.body], ["search", search.body]]) assertPrivate(`recovery ${label}`, body);
-    record("recovery publishes every enabled source coherently", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath });
+    record("recovery publishes every enabled source coherently", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs });
   }
 
   // Single committed file update: same server, no SSR rebundle, first GET.
@@ -361,7 +404,7 @@ async function main() {
       commit.summary.rewritten_files.map((file) => `docs/${file.replace(/\.mdx?$/, "")}`).sort(),
       "the tick must prepare exactly the rewritten documents and nothing else",
     );
-    record("single file update visible on first GET without rebuild", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, prepared: tick.prepared });
+    record("single file update visible on first GET without rebuild", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs, prepared: tick.prepared });
   }
 
   // Addition.
@@ -369,7 +412,9 @@ async function main() {
     note(betaRoot, "guide/added.md", "Beta Added", `Added beta body ${term("added")}.`);
     const commit = publish();
     assert.equal(commit.status, "committed");
+    const duringTick = await duringStructuralTick(commit, { removal: false });
     const tick = await published(commit);
+    tick.duringTick = duringTick;
     const page = await once("addition", "/docs/beta-docs/guide/added/");
     const landing = await once("addition", "/docs/beta-docs/");
     const search = await once("addition", "/docs/search-index.json");
@@ -378,7 +423,7 @@ async function main() {
     assert.match(page.body, /href="\/docs\/beta-docs\/guide\/added\/"/, "navigation must list the added page");
     assert.match(landing.body, new RegExp(`data-ccresdoc-generation="${commit.marker}"`));
     assert.ok(entriesFor(searchEntries(search.body), "beta-docs").some((entry) => entry.body?.includes(term("added"))));
-    record("addition is coherent across page, nav, category and search", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath });
+    record("addition is coherent across page, nav, category and search", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs, answersDuringStructuralTick: tick.duringTick });
   }
 
   // Deletion.
@@ -386,7 +431,9 @@ async function main() {
     rmSync(join(betaRoot, "guide", "added.md"));
     const commit = publish();
     assert.equal(commit.status, "committed");
+    const duringTick = await duringStructuralTick(commit, { removal: true });
     const tick = await published(commit);
+    tick.duringTick = duringTick;
     const page = await once("deletion", "/docs/beta-docs/guide/added/");
     const landing = await once("deletion", "/docs/beta-docs/");
     const search = await once("deletion", "/docs/search-index.json");
@@ -394,7 +441,7 @@ async function main() {
     assert.match(landing.body, new RegExp(`data-ccresdoc-generation="${commit.marker}"`));
     assert.ok(!landing.body.includes("/docs/beta-docs/guide/added/"), "category and nav must drop the deleted page");
     assert.ok(!search.body.includes(term("added")), "search must drop the deleted page");
-    record("deletion is coherent across page, nav, category and search", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath });
+    record("deletion is coherent across page, nav, category and search", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs, answersDuringStructuralTick: tick.duringTick });
   }
 
   // Generation failure keeps the previous successful revision.
@@ -435,7 +482,7 @@ async function main() {
     assert.match(page.body, new RegExp(term("locked")));
     assert.ok(search.body.includes(term("locked")));
     assert.notEqual(commit.marker, lastMarker);
-    record("recovery after failure publishes the fixed revision", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath });
+    record("recovery after failure publishes the fixed revision", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs });
   }
 
   // Zero enabled sources.
@@ -454,7 +501,7 @@ async function main() {
     assert.equal(docs.status, 200);
     assert.equal(alpha.status, 404);
     assert.deepEqual(searchEntries(search.body).filter((entry) => /^(alpha-notes|beta-docs):/.test(entry.id)), []);
-    record("zero enabled sources keep management and docs available", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath });
+    record("zero enabled sources keep management and docs available", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs });
   }
 
   unsubscribe();

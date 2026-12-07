@@ -96,10 +96,18 @@ check_index() {
     fetch "$(launch_fixture_route "$INITIAL_SLUG")" /dev/null
 }
 
+# The host publishes search before zfb finishes the structural rebundle and
+# logs "republished" only after its own readiness probe passed. zfb holds
+# requests while it rebundles after a removal, so page health is judged at
+# that host boundary, not at search-index publication.
+republish_count() {
+  grep -c 'watch\[[0-9]*\]: source .* republished' "$HOST_LOG" 2>/dev/null || true
+}
+
 wait_index() {
-  local state="$1" attempt
+  local state="$1" republished_before="$2" attempt
   for attempt in $(seq 1 120); do
-    if check_index; then
+    if (( $(republish_count) > republished_before )) && check_index; then
       if [[ "$state" == added ]]; then
         launch_fixture_in_index "$INDEX_FILE" "$FRESH_SLUG" "$FRESH_TERM" &&
           fetch "$(launch_fixture_route "$FRESH_SLUG")" /dev/null && return 0
@@ -139,12 +147,14 @@ for RUN in $(seq 1 "$COUNT"); do
     docs_health
     check_index
     control assert-app-search "$INITIAL_TERM"
+    REPUBLISHED="$(republish_count)"
     write_launch_skill "$FRESH_SLUG" "$FRESH_TERM"
-    wait_index added
+    wait_index added "$REPUBLISHED"
     control assert-app-search "$FRESH_TERM"
+    REPUBLISHED="$(republish_count)"
     rm "$SOURCE_ROOT/skills/$FRESH_SLUG/SKILL.md"
     rmdir "$SOURCE_ROOT/skills/$FRESH_SLUG"
-    wait_index removed
+    wait_index removed "$REPUBLISHED"
     docs_health
     echo "PASS native controls and watcher add/remove freshness"
   fi
