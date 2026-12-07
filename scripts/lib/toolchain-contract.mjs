@@ -3,8 +3,8 @@
 // manifests, lockfiles and installed trees against them, never against
 // values read back from the manifests themselves.
 
-export const ZFB_VERSION = "7.2.0";
-export const ZUDO_DOC_VERSION = "14.0.0";
+export const ZFB_VERSION = "8.1.5";
+export const ZUDO_DOC_VERSION = "15.0.3";
 export const PACKAGE_MANAGER = "pnpm@10.30.3";
 export const NODE_ENGINE = ">=24.0.0";
 export const PNPM_ENGINE = ">=10.0.0";
@@ -43,9 +43,9 @@ export const PROBE_DEV_DEPENDENCIES = Object.freeze({
   typescript: "5.9.2",
 });
 
-// The audited 7.2.0/14.0.0 tuple was younger than the 1440-minute release-age
-// window when frozen. Exempt only these exact versions, retaining the age gate
-// for all other dependencies.
+// Exempt only the exact audited first-party tuple (8.1.5/15.0.3) from the
+// 1440-minute release-age window, retaining the age gate for all other
+// dependencies; a future audited bump can then land without waiting a day.
 export const RELEASE_AGE_EXCLUDES = Object.freeze([
   ...Object.keys(RUNTIME_DEPENDENCIES)
     .filter((name) => name.startsWith("@takazudo/zfb"))

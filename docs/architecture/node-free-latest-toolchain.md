@@ -191,7 +191,9 @@ Not usable under the invariant: `routes/*` (requires route-context virtual modul
 ## File-by-file ownership matrix
 
 This table is the issue #93 migration record. Its JSX row predates the move
-to zudo-react, and `_chrome.ts` is now `_chrome.tsx`.
+to zudo-react, and `_chrome.ts` is now `_chrome.tsx`. Since zfb 8 / zudo-doc 15
+the host routes no longer build a module-scope `createRouteContext`; they call
+`createChromeLoader(payload, …)` per request content view.
 
 | Current path/domain | Action | Replacement/constraint |
 | --- | --- | --- |

@@ -43,6 +43,9 @@
             "search_exclude": {
               "type": "boolean"
             },
+            "copy_markdown": {
+              "type": "boolean"
+            },
             "pagination_next": {
               "type": [
                 "string",
@@ -153,7 +156,7 @@
               "respectPrefersColorScheme": true
             },
             "siteName": "CCResDoc compatibility probe",
-            "siteDescription": "zfb 7.2.0 + zudo-doc 14.0.0 node-free architecture probe",
+            "siteDescription": "zfb 8.1.5 + zudo-doc 15.0.3 node-free architecture probe",
             "logo": "auto",
             "headerBrand": false,
             "base": "/",
@@ -198,6 +201,7 @@
             "tagGovernance": "off",
             "tagVocabulary": false,
             "agentExport": false,
+            "copyMarkdown": true,
             "mcp": false,
             "llmsTxt": false,
             "changelogs": false,
@@ -276,6 +280,17 @@
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
               "code.copy": "Copy code",
+              "copyMarkdown.label": "Copy Markdown",
+              "copyMarkdown.copying": "Copying…",
+              "copyMarkdown.copied": "Copied",
+              "copyMarkdown.loadError": "Could not load the Markdown. Try again.",
+              "copyMarkdown.manualTitle": "Copy Markdown manually",
+              "copyMarkdown.manualHint": "The full Markdown is selected. Use your device’s copy command or try Copy again.",
+              "copyMarkdown.manualError": "Automatic copy failed. Use your device’s copy command.",
+              "copyMarkdown.payload": "Article Markdown",
+              "copyMarkdown.selectAll": "Select all",
+              "copyMarkdown.copy": "Copy",
+              "copyMarkdown.close": "Close",
               "code.copied": "Copied!",
               "code.wrapToggle": "Toggle word wrap",
               "htmlPreview.viewport.mobile": "Mobile",
@@ -411,6 +426,17 @@
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
               "code.copy": "コードをコピー",
+              "copyMarkdown.label": "Markdown をコピー",
+              "copyMarkdown.copying": "コピー中…",
+              "copyMarkdown.copied": "コピーしました",
+              "copyMarkdown.loadError": "Markdown を読み込めませんでした。もう一度お試しください。",
+              "copyMarkdown.manualTitle": "Markdown を手動でコピー",
+              "copyMarkdown.manualHint": "Markdown 全体を選択しました。端末のコピー操作を使うか、「コピー」をもう一度お試しください。",
+              "copyMarkdown.manualError": "自動コピーできませんでした。端末のコピー操作を使ってください。",
+              "copyMarkdown.payload": "記事の Markdown",
+              "copyMarkdown.selectAll": "すべて選択",
+              "copyMarkdown.copy": "コピー",
+              "copyMarkdown.close": "閉じる",
               "code.copied": "コピーしました！",
               "code.wrapToggle": "折り返し切替",
               "htmlPreview.viewport.mobile": "モバイル",
@@ -822,6 +848,17 @@
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
               "code.copy": "Copy code",
+              "copyMarkdown.label": "Copy Markdown",
+              "copyMarkdown.copying": "Copying…",
+              "copyMarkdown.copied": "Copied",
+              "copyMarkdown.loadError": "Could not load the Markdown. Try again.",
+              "copyMarkdown.manualTitle": "Copy Markdown manually",
+              "copyMarkdown.manualHint": "The full Markdown is selected. Use your device’s copy command or try Copy again.",
+              "copyMarkdown.manualError": "Automatic copy failed. Use your device’s copy command.",
+              "copyMarkdown.payload": "Article Markdown",
+              "copyMarkdown.selectAll": "Select all",
+              "copyMarkdown.copy": "Copy",
+              "copyMarkdown.close": "Close",
               "code.copied": "Copied!",
               "code.wrapToggle": "Toggle word wrap",
               "htmlPreview.viewport.mobile": "Mobile",
@@ -957,6 +994,17 @@
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
               "code.copy": "コードをコピー",
+              "copyMarkdown.label": "Markdown をコピー",
+              "copyMarkdown.copying": "コピー中…",
+              "copyMarkdown.copied": "コピーしました",
+              "copyMarkdown.loadError": "Markdown を読み込めませんでした。もう一度お試しください。",
+              "copyMarkdown.manualTitle": "Markdown を手動でコピー",
+              "copyMarkdown.manualHint": "Markdown 全体を選択しました。端末のコピー操作を使うか、「コピー」をもう一度お試しください。",
+              "copyMarkdown.manualError": "自動コピーできませんでした。端末のコピー操作を使ってください。",
+              "copyMarkdown.payload": "記事の Markdown",
+              "copyMarkdown.selectAll": "すべて選択",
+              "copyMarkdown.copy": "コピー",
+              "copyMarkdown.close": "閉じる",
               "code.copied": "コピーしました！",
               "code.wrapToggle": "折り返し切替",
               "htmlPreview.viewport.mobile": "モバイル",
@@ -1253,6 +1301,9 @@
             "search_exclude": {
               "type": "boolean"
             },
+            "copy_markdown": {
+              "type": "boolean"
+            },
             "pagination_next": {
               "type": [
                 "string",
@@ -1393,6 +1444,17 @@
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
               "code.copy": "Copy code",
+              "copyMarkdown.label": "Copy Markdown",
+              "copyMarkdown.copying": "Copying…",
+              "copyMarkdown.copied": "Copied",
+              "copyMarkdown.loadError": "Could not load the Markdown. Try again.",
+              "copyMarkdown.manualTitle": "Copy Markdown manually",
+              "copyMarkdown.manualHint": "The full Markdown is selected. Use your device’s copy command or try Copy again.",
+              "copyMarkdown.manualError": "Automatic copy failed. Use your device’s copy command.",
+              "copyMarkdown.payload": "Article Markdown",
+              "copyMarkdown.selectAll": "Select all",
+              "copyMarkdown.copy": "Copy",
+              "copyMarkdown.close": "Close",
               "code.copied": "Copied!",
               "code.wrapToggle": "Toggle word wrap",
               "htmlPreview.viewport.mobile": "Mobile",
@@ -1528,6 +1590,17 @@
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
               "code.copy": "コードをコピー",
+              "copyMarkdown.label": "Markdown をコピー",
+              "copyMarkdown.copying": "コピー中…",
+              "copyMarkdown.copied": "コピーしました",
+              "copyMarkdown.loadError": "Markdown を読み込めませんでした。もう一度お試しください。",
+              "copyMarkdown.manualTitle": "Markdown を手動でコピー",
+              "copyMarkdown.manualHint": "Markdown 全体を選択しました。端末のコピー操作を使うか、「コピー」をもう一度お試しください。",
+              "copyMarkdown.manualError": "自動コピーできませんでした。端末のコピー操作を使ってください。",
+              "copyMarkdown.payload": "記事の Markdown",
+              "copyMarkdown.selectAll": "すべて選択",
+              "copyMarkdown.copy": "コピー",
+              "copyMarkdown.close": "閉じる",
               "code.copied": "コピーしました！",
               "code.wrapToggle": "折り返し切替",
               "htmlPreview.viewport.mobile": "モバイル",
@@ -1824,6 +1897,9 @@
             "search_exclude": {
               "type": "boolean"
             },
+            "copy_markdown": {
+              "type": "boolean"
+            },
             "pagination_next": {
               "type": [
                 "string",
@@ -2013,6 +2089,9 @@
               }
             },
             "search_exclude": {
+              "type": "boolean"
+            },
+            "copy_markdown": {
               "type": "boolean"
             },
             "pagination_next": {

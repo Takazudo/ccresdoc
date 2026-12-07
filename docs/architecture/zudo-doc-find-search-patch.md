@@ -1,14 +1,14 @@
-# Controlled Find and Search after zudo-doc 14
+# Controlled Find and Search after zudo-doc 15
 
-CCResDoc uses `@takazudo/zudo-doc@14.0.0` with one scoped consumer patch,
-`app/patches/@takazudo__zudo-doc@14.0.0.patch`. Its SHA-256 is recorded in
+CCResDoc uses `@takazudo/zudo-doc@15.0.3` with one scoped consumer patch,
+`app/patches/@takazudo__zudo-doc@15.0.3.patch`. Its SHA-256 is recorded in
 `scripts/lib/toolchain-contract.mjs` and verified against the patch, lockfile,
 workspace policy and installed package by `pnpm run check:dependencies`.
 The independent compatibility fixture remains unpatched.
 
 ## Find in Page
 
-zudo-doc 11 retired its Tauri-only Find export, and 14 has no
+zudo-doc 11 retired its Tauri-only Find export, and 15 has no
 `@takazudo/zudo-doc/find-in-page` subpath. CCResDoc retains the controlled
 native Find behavior in `app/src/browser-chrome/find-in-page/`. This is the
 published 10.0.2 implementation with CCResDoc's former consumer patch applied.
@@ -20,7 +20,7 @@ original document text on close.
 
 ## Search patch
 
-The 14.0.0 patch changes only the package's published SearchWidget,
+The 15.0.3 patch changes only the package's published SearchWidget,
 search-widget-script and ZDTP loader files. SearchWidget gets a
 `disableBuiltInShortcut` prop and WebKit-safe input attributes. The script
 exposes open, close and refresh commands, suppresses its built-in `Cmd/Ctrl+K`
