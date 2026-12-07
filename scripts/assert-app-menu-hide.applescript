@@ -250,26 +250,19 @@ end tell
 end run
 
 on settings_cancel_enabled(settingsWindow)
+  -- Keep variable names clear of System Events terms (`element`, `label`)
+  -- and decide outside the try: the earlier form silently returned false
+  -- for an enabled Cancel on macOS 27.
   tell application "System Events"
-    try
-      repeat with element in (entire contents of settingsWindow)
-        set element to contents of element
-        try
-          if (role of element as text) is "AXButton" then
-            set label to ""
-            try
-              set label to (title of element as text)
-            end try
-            if label is "" then
-              try
-                set label to (description of element as text)
-              end try
-            end if
-            if label is "Cancel" then return (enabled of element)
-          end if
-        end try
-      end repeat
-    end try
+    set allItems to entire contents of settingsWindow
+    repeat with candidateRef in allItems
+      set candidateItem to contents of candidateRef
+      set buttonTitle to ""
+      try
+        if (role of candidateItem as text) is "AXButton" then set buttonTitle to (title of candidateItem as text)
+      end try
+      if buttonTitle is "Cancel" then return (enabled of candidateItem)
+    end repeat
   end tell
   return false
 end settings_cancel_enabled
