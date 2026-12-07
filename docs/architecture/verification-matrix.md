@@ -231,7 +231,9 @@ keeps running after a failure so every checker leaves evidence, and exits with
 the first failing status. A checker that would start beside a leftover app or
 port-4892 listener is recorded as contaminated (exit 78) rather than run. Keep
 the evidence directory outside the checkout: untracked files count as
-uncommitted changes.
+uncommitted changes. The recorded `revision` is the clean verifier checkout;
+the bundle carries no embedded SHA, so build it from that same checkout (as
+the procedure above does) and keep `build-input.txt` with the evidence.
 
 ```bash
 bash scripts/test-macos-package.sh --existing-bundle "$app_path"

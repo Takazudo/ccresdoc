@@ -157,7 +157,9 @@ on run argv
     -- it reloads on open and on focus. Its Cancel button is disabled exactly
     -- while busy, so wait for an enabled Cancel before the native Escape.
     set settingsIdle to false
+    set idleDeadline to (current date) + 20
     repeat with attempt from 1 to 150
+      if (current date) > idleDeadline then exit repeat
       try
         if my settings_cancel_enabled(window "CCResDoc Settings") then
           set settingsIdle to true

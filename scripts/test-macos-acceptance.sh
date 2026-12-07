@@ -24,15 +24,12 @@ IDENTITY_SCRIPT="$REPO_ROOT/scripts/macos-bundle-identity.mjs"
 export CCRESDOC_EVIDENCE_DIR="$2"
 mkdir "$CCRESDOC_EVIDENCE_DIR"
 echo "Native acceptance evidence: $CCRESDOC_EVIDENCE_DIR"
-{
-  sw_vers
-  uname -m
-  node --version
-  pnpm --version
-  rustc --version
-  cargo tauri --version
-  git status --short
-} > "$CCRESDOC_EVIDENCE_DIR/host.log" 2>&1
+# Best effort: a verifier host may lack build tools for a retained bundle.
+for probe in "sw_vers" "uname -m" "node --version" "pnpm --version" "rustc --version" \
+  "cargo tauri --version" "git status --short"; do
+  printf '$ %s\n' "$probe"
+  $probe 2>&1 || printf '(unavailable: exit %s)\n' "$?"
+done > "$CCRESDOC_EVIDENCE_DIR/host.log"
 node "$IDENTITY_SCRIPT" "$APP_PATH" "$REVISION" > "$CCRESDOC_EVIDENCE_DIR/bundle.identity.json"
 
 # Run every checker so each leaves evidence; exit with the first failure. A
@@ -42,7 +39,14 @@ overall=0
 checked() {
   local name="$1" status=0
   shift
-  if [[ "$(native_app list)" != 0 || -n "$(lsof -nP -tiTCP:4892 -sTCP:LISTEN 2>/dev/null || true)" ]]; then
+  local running
+  if ! running="$(native_app list)" || ! [[ "$running" =~ ^[0-9]+$ ]]; then
+    echo "BLOCKED $name: could not list running CCResDoc instances" | tee "$CCRESDOC_EVIDENCE_DIR/$name.log" >&2
+    printf '1\n' > "$CCRESDOC_EVIDENCE_DIR/$name.exit"
+    if (( overall == 0 )); then overall=1; fi
+    return 0
+  fi
+  if [[ "$running" != 0 || -n "$(lsof -nP -tiTCP:4892 -sTCP:LISTEN 2>/dev/null || true)" ]]; then
     echo "CONTAMINATED $name: a CCResDoc instance or port-4892 listener remains from an earlier checker" |
       tee "$CCRESDOC_EVIDENCE_DIR/$name.log" >&2
     printf '78\n' > "$CCRESDOC_EVIDENCE_DIR/$name.exit"
