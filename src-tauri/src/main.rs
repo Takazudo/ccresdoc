@@ -46,14 +46,12 @@ use runtime::{
     RuntimeDiagnosticKind, SystemPortBoundary,
 };
 use search_index_publication::publish_search_index;
-use source_publication::{
-    build_candidate, promote_and_publish, rollback_source_and_republish,
-};
 use settings::{EffectiveSettings, SettingsStore};
 use settings_window::{
     lifecycle_action, open_or_focus_settings, LifecycleAction, SETTINGS_MENU_ID,
     SETTINGS_WINDOW_LABEL,
 };
+use source_publication::{build_candidate, promote_and_publish, rollback_source_and_republish};
 const LOADING_URL: &str = "tauri://localhost/index.html";
 const IS_DEV: bool = cfg!(debug_assertions);
 
@@ -1520,7 +1518,9 @@ fn launch(app_handle: &AppHandle, my_gen: u64, desired: EffectiveSettings) {
     // persisted catalog there. A working previous runtime is left untouched.
     let mut active_desired = desired.clone();
     let mut cold_source_error = None;
-    let candidate = match build_candidate(&workspace, &desired, my_gen, &|message| log_to(&log_path, message)) {
+    let candidate = match build_candidate(&workspace, &desired, my_gen, &|message| {
+        log_to(&log_path, message)
+    }) {
         Ok(candidate) => candidate,
         Err(error) => {
             if resources_arc.lock().unwrap().is_some() {

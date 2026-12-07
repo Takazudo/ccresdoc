@@ -31,14 +31,19 @@ fn main() -> ExitCode {
     let snapshot = SettingsStore::new(PathBuf::from(config), PathBuf::from(home)).load();
     let desired = snapshot.effective;
 
-    let outcome = build_candidate(&workspace, &desired, generation, &|_| {}).and_then(|candidate| {
-        let journal = promote_and_publish(&workspace, &candidate, "driver-backup")?;
-        let summary = journal.summary();
-        journal
-            .commit()
-            .map_err(|error| format!("backup cleanup failed: {error}"))?;
-        Ok((candidate.marker.clone(), candidate.source_mounts.clone(), summary))
-    });
+    let outcome =
+        build_candidate(&workspace, &desired, generation, &|_| {}).and_then(|candidate| {
+            let journal = promote_and_publish(&workspace, &candidate, "driver-backup")?;
+            let summary = journal.summary();
+            journal
+                .commit()
+                .map_err(|error| format!("backup cleanup failed: {error}"))?;
+            Ok((
+                candidate.marker.clone(),
+                candidate.source_mounts.clone(),
+                summary,
+            ))
+        });
     match outcome {
         Ok((marker, mounts, summary)) => {
             println!(

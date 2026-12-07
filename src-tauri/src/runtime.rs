@@ -284,9 +284,9 @@ enum FileChange {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct PromotionSummary {
-    pub created_files: usize,
-    pub rewritten_files: usize,
-    pub removed_files: usize,
+    pub created_files: Vec<String>,
+    pub rewritten_files: Vec<String>,
+    pub removed_files: Vec<String>,
     pub replaced_mounts: Vec<String>,
     pub retired_mounts: Vec<String>,
 }
@@ -346,11 +346,7 @@ fn rewrite_in_place(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-fn create_parents(
-    root: &Path,
-    file: &Path,
-    changes: &mut Vec<FileChange>,
-) -> std::io::Result<()> {
+fn create_parents(root: &Path, file: &Path, changes: &mut Vec<FileChange>) -> std::io::Result<()> {
     let mut missing = Vec::new();
     let mut at = file.parent();
     while let Some(dir) = at {
@@ -570,7 +566,8 @@ impl ManagedSourceJournal {
             std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
             std::fs::copy(&live, &backup)?;
             rewrite_in_place(&live, &bytes)?;
-            self.file_changes.push(FileChange::Rewritten { live, backup });
+            self.file_changes
+                .push(FileChange::Rewritten { live, backup });
         }
         for relative in &delta.removed {
             let live = owned_relative_path(&live_root, relative)?;
@@ -640,11 +637,17 @@ impl ManagedSourceJournal {
             retired_mounts: self.backed_up.clone(),
             ..PromotionSummary::default()
         };
+        let relative = |path: &Path| {
+            path.strip_prefix(&self.docs_dir)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
         for change in &self.file_changes {
             match change {
-                FileChange::Created(_) => summary.created_files += 1,
-                FileChange::Rewritten { .. } => summary.rewritten_files += 1,
-                FileChange::Removed { .. } => summary.removed_files += 1,
+                FileChange::Created(live) => summary.created_files.push(relative(live)),
+                FileChange::Rewritten { live, .. } => summary.rewritten_files.push(relative(live)),
+                FileChange::Removed { live, .. } => summary.removed_files.push(relative(live)),
                 FileChange::CreatedDir(_) => {}
             }
         }
@@ -936,7 +939,10 @@ mod source_journal_tests {
         let backup = root.path().join("backup");
         let manifest = root.path().join(".ccresdoc-owned-sources.json");
         let first = root.path().join("first");
-        write_files(&first, &[("notes/index.mdx", "a"), ("notes/only-a.mdx", "a")]);
+        write_files(
+            &first,
+            &[("notes/index.mdx", "a"), ("notes/only-a.mdx", "a")],
+        );
         ManagedSourceJournal::promote(
             &docs,
             &first,

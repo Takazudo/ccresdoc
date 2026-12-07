@@ -129,8 +129,8 @@ fi
 # ── Step 8: staged runtime lifecycle ─────────────
 step "Step 8/10: pruned runtime workspace + node-free lifecycle"
 if [ "$INSTALL_OK" -eq 1 ]; then
-  if (cd "$ROOT_DIR" && pnpm run probe:runtime-package); then
-    pass "pruned runtime lifecycle passed"
+  if (cd "$ROOT_DIR" && pnpm run probe:runtime-package && pnpm run probe:runtime-content); then
+    pass "pruned runtime lifecycle and runtime content publication passed"
   else
     fail "pruned runtime lifecycle"
   fi

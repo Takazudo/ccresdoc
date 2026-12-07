@@ -148,6 +148,7 @@ pnpm --dir app exec zfb build
 pnpm run test:runtime-digest
 pnpm run test:runtime-files
 pnpm run probe:runtime-package
+pnpm run probe:runtime-content
 pnpm --dir compatibility/node-free-latest install --frozen-lockfile
 pnpm --dir compatibility/node-free-latest run evidence:check
 pnpm --dir compatibility/node-free-latest run probe:matrix
@@ -171,7 +172,8 @@ coverage, not a Tauri app build or native WebView/FSEvents/packaged acceptance.
 app install and installed-tree validation; app typecheck/zfb check/Vitest and
 the Settings Node tests; Rust
 fmt; Linux-boundary clippy and tests with `--exclude ccresdoc`; native zfb build;
-the staged runtime digest/verification and serialized two-launch probe; the
+the staged runtime digest/verification, serialized two-launch probe and
+runtime-content publication probe; the
 frozen compatibility evidence/package/config/check/build fixture; and the
 actual-key Chromium browser-navigation confirmation. Install Chromium before
 the local b4push run. CI strictly installs the pinned Chromium with
@@ -194,6 +196,42 @@ sentinel, rejects `plugin-host.mjs`, and proves two clean launches with port 489
 released between attempts. Its static checks also recompute the SHA-256 tree
 `sha256-tree-v1` digest and refresh token, verify the direct package-root native
 carrier against canonical package facts, and reject forbidden runtime packages.
+
+The runtime-content gate runs after it, on the same staged workspace:
+
+```sh
+pnpm run probe:runtime-content
+```
+
+One native `zfb dev` (sentinel Node on `PATH`, free loopback port, constant
+PID) serves a copy of the staged workspace with two schema-v3 sources (a
+built-in Claude Code rule and a custom Markdown rule) from temporary roots.
+Every revision is published by `runtime-content-driver` through the host's
+production `source_publication` path. After each commit the probe waits for
+zfb's first SSE `page` event, then fetches each URL exactly once; no sleep and
+no retry-until-success GET counts as evidence. Scenarios:
+
+- **Failing source at first launch.** Nothing is promoted. The management
+  article answers 200 and the unpublished mount answers 404.
+- **Recovery.** Both mounts publish with one generation marker, CategoryNav
+  links, and search entries scoped to each source.
+- **Single committed body edit.** The driver rewrites the edited page and the
+  marker-bearing landings in place. The publishing tick logs
+  `content-fast-path: rebundle=skipped documents=N` with N equal to those
+  rewrites, and prepares exactly those documents. The first GET shows the new
+  term and not the old one, and search drops the old term in the same
+  generation.
+- **Addition, then deletion.** Page, navigation, category landing and search
+  agree each time.
+- **Generation failure.** An unreadable file keeps the previous revision: the
+  search index stays byte-identical, and the marker and body are unchanged.
+- **Recovery after the failure.** The fixed revision publishes.
+- **Zero enabled sources.** The management article and `/docs/` stay up, both
+  mounts answer 404, and search has no source entries.
+
+Every response is checked for absolute temporary paths, and each page for the
+other source's content. Adds and deletes take zfb's full page refresh, not
+the fast path; only in-place body edits are expected to skip the rebundle.
 
 ## Build once and verify the retained bundle on Mac
 
