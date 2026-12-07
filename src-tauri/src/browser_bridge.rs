@@ -134,9 +134,11 @@ impl BrowserBridge {
     /// Menu item setters run on the main thread: from any other thread they
     /// dispatch there and wait. Holding the bridge lock across such a call
     /// deadlocks with a main-thread IPC handler waiting for the same lock
-    /// (Settings Save froze the app this way). So state changes happen under
-    /// the lock, and the menu is reconciled on the main thread while the
-    /// calling thread holds no lock.
+    /// (Settings Save froze the app this way), and so does waiting while a
+    /// caller holds another lock a main-thread command spins on (the apply
+    /// lease). So state changes happen under the lock, and an off-main caller
+    /// queues the menu reconcile without waiting. Each queued reconcile reads
+    /// the state current when it runs, so the menu converges on the last one.
     fn update_then_apply(
         &self,
         update: impl FnOnce(&mut BridgeState),
@@ -157,18 +159,12 @@ impl BrowserBridge {
             }
             app
         };
-        let (done, applied) = std::sync::mpsc::channel();
         let task_app = app.clone();
-        let dispatched = app.run_on_main_thread(move || {
+        let _ = app.run_on_main_thread(move || {
             let app_state = task_app.state::<AppState>();
             let mut state = app_state.browser_bridge.state.lock().unwrap();
             apply(&mut state);
-            let _ = done.send(());
         });
-        if dispatched.is_ok() {
-            // A closed event loop drops the task, which ends this wait.
-            let _ = applied.recv();
-        }
     }
 
     pub fn bootstrap(&self) -> Option<BrowserBootstrap> {
