@@ -101,6 +101,12 @@ is never packaged.
   rebundle. New, retired or re-owned mounts still swap whole directories.
 - Each mount's landing carries the shared generation marker, so every body edit
   also rewrites the enabled landings.
+- Within a kept mount, removals apply first (so case-only renames and
+  file/directory swaps never collide on a case-insensitive volume), then
+  creations, then rewrites, which include the marker-carrying landings. Each
+  change is journaled before its destructive write. The served tree is briefly
+  mixed while a delta applies; zfb's change debounce normally spans it, and
+  the marker and search index only advance after the documents are in place.
 - A committed revision is *published* when zfb emits the first SSE `page` event
   after the commit. `probe-runtime-content.mjs` fetches each URL exactly once
   after that event, never with a sleep or a retry loop.

@@ -544,20 +544,35 @@ impl ManagedSourceJournal {
     ) -> std::io::Result<()> {
         let live_root = self.docs_dir.join(mount);
         let backup_root = self.backup_dir.join(mount);
+        // Removals first, so a case-only rename on a case-insensitive volume
+        // or a file that becomes a directory (and the reverse) never collides
+        // with its own old path. Rewrites last: they carry the landing's
+        // generation marker, which then advances only once the rest is in place.
+        for relative in &delta.removed {
+            let live = owned_relative_path(&live_root, relative)?;
+            let backup = owned_relative_path(&backup_root, relative)?;
+            std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
+            std::fs::rename(&live, &backup)?;
+            self.file_changes.push(FileChange::Removed {
+                live: live.clone(),
+                backup,
+            });
+            prune_empty_parents(&live_root, &live);
+        }
         for relative in &delta.created {
             let live = owned_relative_path(&live_root, relative)?;
             let bytes = std::fs::read(owned_relative_path(candidate, relative)?)?;
             create_parents(&live_root, &live, &mut self.file_changes)?;
-            std::fs::OpenOptions::new()
+            let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(&live)
-                .and_then(|mut file| {
-                    use std::io::Write;
-                    file.write_all(&bytes)?;
-                    file.sync_all()
-                })?;
+                .open(&live)?;
             self.file_changes.push(FileChange::Created(live));
+            {
+                use std::io::Write;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+            }
         }
         for relative in &delta.rewritten {
             let live = owned_relative_path(&live_root, relative)?;
@@ -565,17 +580,11 @@ impl ManagedSourceJournal {
             let bytes = std::fs::read(owned_relative_path(candidate, relative)?)?;
             std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
             std::fs::copy(&live, &backup)?;
+            self.file_changes.push(FileChange::Rewritten {
+                live: live.clone(),
+                backup,
+            });
             rewrite_in_place(&live, &bytes)?;
-            self.file_changes
-                .push(FileChange::Rewritten { live, backup });
-        }
-        for relative in &delta.removed {
-            let live = owned_relative_path(&live_root, relative)?;
-            let backup = owned_relative_path(&backup_root, relative)?;
-            std::fs::create_dir_all(backup.parent().expect("backup file has a parent"))?;
-            std::fs::rename(&live, &backup)?;
-            prune_empty_parents(&live_root, &live);
-            self.file_changes.push(FileChange::Removed { live, backup });
         }
         Ok(())
     }
@@ -845,6 +854,58 @@ mod source_journal_tests {
                 removed: vec!["gone.mdx".into()],
             }
         );
+    }
+
+    #[test]
+    fn kept_mount_promotes_case_renames_and_file_directory_swaps_then_rolls_back() {
+        let root = tempfile::tempdir().unwrap();
+        let docs = root.path().join("docs");
+        let backup = root.path().join("backup");
+        let manifest = root.path().join(".ccresdoc-owned-sources.json");
+        let sources = BTreeMap::from([("source-a".into(), "notes".into())]);
+        let first = root.path().join("first");
+        let first_files = [
+            ("notes/index.mdx", "landing 1"),
+            ("notes/Readme.mdx", "old case"),
+            ("notes/topic", "a file"),
+            ("notes/group/page.mdx", "in a directory"),
+        ];
+        write_files(&first, &first_files);
+        ManagedSourceJournal::promote(&docs, &first, &backup, &manifest, &sources)
+            .unwrap()
+            .commit()
+            .unwrap();
+        let before = digest_tree(&docs.join("notes")).unwrap();
+
+        let second = root.path().join("second");
+        write_files(
+            &second,
+            &[
+                ("notes/index.mdx", "landing 2"),
+                ("notes/README.mdx", "new case"),
+                ("notes/topic/page.mdx", "now a directory"),
+                ("notes/group", "now a file"),
+            ],
+        );
+        let journal =
+            ManagedSourceJournal::promote(&docs, &second, &backup, &manifest, &sources).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/README.mdx")).unwrap(),
+            "new case"
+        );
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/topic/page.mdx")).unwrap(),
+            "now a directory"
+        );
+        assert_eq!(
+            std::fs::read_to_string(docs.join("notes/group")).unwrap(),
+            "now a file"
+        );
+        journal.rollback().unwrap();
+        assert_eq!(digest_tree(&docs.join("notes")).unwrap(), before);
+        for (relative, body) in first_files {
+            assert_eq!(std::fs::read_to_string(docs.join(relative)).unwrap(), body);
+        }
     }
 
     #[cfg(unix)]
