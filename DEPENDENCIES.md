@@ -4,7 +4,7 @@ The standing record of what CCResDoc depends on, why each one stays, and what an
 audit already settled. Read it before proposing a removal or replacement, so that
 settled questions are not reopened without new evidence.
 
-The published toolchain (`@takazudo/zfb*` 8.1.5, `@takazudo/zudo-doc` 15.0.3, and
+The published toolchain (`@takazudo/zfb*` 8.3.0, `@takazudo/zudo-doc` 15.0.3, and
 their runtime peers) is fixed in `scripts/lib/toolchain-contract.mjs` and is not
 repeated here. Change it there; the validators read nothing back from manifests.
 
