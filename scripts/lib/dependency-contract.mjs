@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   FORBIDDEN_DIRECT_DEPENDENCIES,
+  ALLOW_BUILDS,
   MINIMUM_RELEASE_AGE,
   NATIVE_CARRIERS,
   NODE_ENGINE,
@@ -40,12 +41,42 @@ export function parseWorkspace(text) {
       .filter(Boolean)
       .map((match) => [unquote(match[1]), unquote(match[2])]),
   );
+  const allowBuilds = Object.fromEntries(
+    (topLevelBlock(text, "allowBuilds") ?? [])
+      .map((line) => /^\s+(.+?):\s+(true|false)\s*$/.exec(line))
+      .filter(Boolean)
+      .map((match) => [unquote(match[1]), match[2] === "true"]),
+  );
   return {
+    allowBuilds,
     nodeLinker: /^nodeLinker:\s*(\S+)\s*$/m.exec(text)?.[1] ?? null,
     minimumReleaseAge: Number(/^minimumReleaseAge:\s*(\d+)\s*$/m.exec(text)?.[1] ?? Number.NaN),
     exclude,
     patches,
   };
+}
+
+/**
+ * pnpm 11+ writes a multi-document lockfile: an environment document that
+ * pins the package manager itself (`packageManagerDependencies`), then the
+ * project document. Returns both; `project` is what the contract audits.
+ */
+export function splitLockfile(text) {
+  const documents = text.split(/^---[ \t]*$/m).filter((document) => document.trim() !== "");
+  const isManager = (document) => /^\s+packageManagerDependencies:$/m.test(document);
+  const managers = documents.filter(isManager);
+  const projects = documents.filter((document) => !isManager(document));
+  return {
+    manager: managers.length === 1 ? managers[0] : null,
+    project: projects.length === 1 ? projects[0] : null,
+    documents: documents.length,
+  };
+}
+
+function lockedPackageManager(managerDocument) {
+  if (!managerDocument) return null;
+  const body = /^ {6}pnpm:\n {8}specifier: (.+)\n {8}version: (.+)$/m.exec(managerDocument);
+  return body ? { specifier: body[1].trim(), version: body[2].trim() } : null;
 }
 
 function importerSection(lockfile, section) {
@@ -83,7 +114,7 @@ function lockedPackageVersions(lockfile, name) {
  * the audited contract. Pure: every input is passed in, so negative cases can
  * be tested without touching the repository.
  */
-export function checkScope(scopeKey, { packageJson, lockfile, workspace, readPatch }) {
+export function checkScope(scopeKey, { packageJson, lockfile: lockfileText, workspace, readPatch }) {
   const scope = SCOPES[scopeKey];
   if (!scope) throw new Error(`unknown dependency scope: ${scopeKey}`);
   const errors = [];
@@ -91,6 +122,16 @@ export function checkScope(scopeKey, { packageJson, lockfile, workspace, readPat
   const equal = (actual, expected, text) => {
     if (actual !== expected) errors.push(`${label(text)}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   };
+
+  const split = splitLockfile(lockfileText);
+  const lockfile = split.project ?? "";
+  if (split.documents !== 2 || !split.manager || !split.project) {
+    errors.push(label("lockfile must hold exactly one package-manager document and one project document"));
+  }
+  const pnpmVersion = PACKAGE_MANAGER.replace(/^pnpm@/, "");
+  const lockedPnpm = lockedPackageManager(split.manager);
+  equal(lockedPnpm?.specifier ?? null, pnpmVersion, "lockfile packageManagerDependencies.pnpm specifier");
+  equal(lockedPnpm?.version ?? null, pnpmVersion, "lockfile packageManagerDependencies.pnpm version");
 
   equal(packageJson.name, scope.name, "package name");
   equal(packageJson.packageManager, PACKAGE_MANAGER, "packageManager");
@@ -112,6 +153,7 @@ export function checkScope(scopeKey, { packageJson, lockfile, workspace, readPat
 
   const policy = parseWorkspace(workspace);
   equal(policy.nodeLinker, "hoisted", "workspace nodeLinker");
+  equal(JSON.stringify(policy.allowBuilds), JSON.stringify(ALLOW_BUILDS), "workspace allowBuilds");
   equal(policy.minimumReleaseAge, MINIMUM_RELEASE_AGE, "workspace minimumReleaseAge");
   equal(JSON.stringify([...policy.exclude].sort()), JSON.stringify([...RELEASE_AGE_EXCLUDES].sort()), "workspace minimumReleaseAgeExclude");
 
@@ -121,7 +163,9 @@ export function checkScope(scopeKey, { packageJson, lockfile, workspace, readPat
     const bytes = readPatch(patch.path);
     if (!bytes) errors.push(label(`patch is missing: ${patch.path}`));
     else equal(createHash("sha256").update(bytes).digest("hex"), patch.hash, `${patch.path} sha256`);
-    if (!lockfile.includes(`hash: ${patch.hash}`) || !lockfile.includes(`path: ${patch.path}`)) {
+    // pnpm 12 records a patch as `'<name>@<version>': <sha256>`; its path is
+    // audited through the workspace's patchedDependencies above.
+    if (!new RegExp(`^  '?${escapeRegex(`${patch.name}@${patch.version}`)}'?: ${patch.hash}$`, "m").test(lockfile)) {
       errors.push(label(`lockfile patchedDependencies entry drifted for ${patch.name}@${patch.version}`));
     }
   }

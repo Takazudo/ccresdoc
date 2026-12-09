@@ -164,9 +164,13 @@ zudo-wind its own utility compiler. Do not add optional peers `diff`,
 `@takazudo/zdtp`, or `@takazudo/zudo-doc-history-server`; those belong to
 features CCResDoc keeps off.
 
-Use Node `>=24.0.0`, pnpm `>=10.0.0`, `packageManager: pnpm@10.30.3`,
-`nodeLinker: hoisted` (in `pnpm-workspace.yaml` only), a frozen install and a
-1440-minute `minimumReleaseAge`. Hoisting remains required by the current Tauri
+Use Node `^24.11.0 || >=26.0.0` (CI runs 26.13.1), pnpm `>=12.0.0`,
+`packageManager: pnpm@12.26.0`, `nodeLinker: hoisted` (in `pnpm-workspace.yaml`
+only), a frozen install and a 1440-minute `minimumReleaseAge`. These match
+zudo-front-builder's toolchain pins. pnpm 12 writes each lockfile as two YAML
+documents: the first pins pnpm itself, and the validators audit both. Its
+`allowBuilds` map refuses esbuild's install script, which never ran under
+pnpm 10 either. Hoisting remains required by the current Tauri
 copy/dereference staging design: the bundled workspace is copied with symlinks
 dereferenced, so pnpm's isolated `.pnpm` layout is not a valid runtime shape.
 

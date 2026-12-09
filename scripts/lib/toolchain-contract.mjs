@@ -5,10 +5,12 @@
 
 export const ZFB_VERSION = "8.3.0";
 export const ZUDO_DOC_VERSION = "15.0.3";
-export const PACKAGE_MANAGER = "pnpm@10.30.3";
-export const NODE_ENGINE = ">=24.0.0";
-export const PNPM_ENGINE = ">=10.0.0";
+export const PACKAGE_MANAGER = "pnpm@12.26.0";
+export const NODE_ENGINE = "^24.11.0 || >=26.0.0";
+export const PNPM_ENGINE = ">=12.0.0";
 export const MINIMUM_RELEASE_AGE = 1440;
+// pnpm 11+ `allowBuilds` decisions; every other build script stays unreviewed and fails install.
+export const ALLOW_BUILDS = Object.freeze({ esbuild: false });
 
 export const NATIVE_CARRIERS = Object.freeze({
   "darwin-arm64": "@takazudo/zfb-darwin-arm64",

@@ -90,7 +90,10 @@ test("a missing patch file fails", () => {
 test("an unregistered or extra patch fails", () => {
   const unregistered = app.workspace.replace(/^patchedDependencies:\n(?:  .*\n?)+/m, "");
   expectError(checkScope("app", appInputs({ workspace: unregistered })), /workspace patchedDependencies/);
-  const extra = `${app.workspace.trimEnd()}\n  '@takazudo/zfb-runtime@${ZFB_VERSION}': patches/runtime.patch\n`;
+  const extra = app.workspace.replace(
+    "patchedDependencies:\n",
+    `patchedDependencies:\n  '@takazudo/zfb-runtime@${ZFB_VERSION}': patches/runtime.patch\n`,
+  );
   expectError(checkScope("app", appInputs({ workspace: extra })), /workspace patchedDependencies/);
 });
 
@@ -134,4 +137,31 @@ test("an installed tree without the host native carrier fails", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a lockfile whose package-manager pin differs from packageManager fails", () => {
+  const lockfile = app.lockfile.replace(/(packageManagerDependencies:\n {6}pnpm:\n {8}specifier: )12\.26\.0\n( {8}version: )12\.26\.0/, "$112.25.0\n$212.25.0");
+  assert.notEqual(lockfile, app.lockfile);
+  expectError(checkScope("app", appInputs({ lockfile })), /packageManagerDependencies\.pnpm specifier/);
+  expectError(checkScope("app", appInputs({ lockfile })), /packageManagerDependencies\.pnpm version/);
+});
+
+test("a single-document lockfile without the package-manager document fails", () => {
+  const lockfile = app.lockfile.slice(app.lockfile.indexOf("\n---\n") + "\n---\n".length);
+  expectError(checkScope("app", appInputs({ lockfile })), /exactly one package-manager document and one project document/);
+});
+
+test("a widened or removed allowBuilds decision fails", () => {
+  const allowed = app.workspace.replace("  esbuild: false", "  esbuild: true");
+  expectError(checkScope("app", appInputs({ workspace: allowed })), /workspace allowBuilds/);
+  const extra = app.workspace.replace("  esbuild: false", "  esbuild: false\n  sharp: true");
+  expectError(checkScope("app", appInputs({ workspace: extra })), /workspace allowBuilds/);
+  const removed = app.workspace.replace(/^allowBuilds:\n(?:  .*\n?)+/m, "");
+  expectError(checkScope("app", appInputs({ workspace: removed })), /workspace allowBuilds/);
+});
+
+test("a drifted lockfile patch hash fails", () => {
+  const lockfile = app.lockfile.replace(`: ${ZUDO_DOC_PATCH.hash}`, `: ${"0".repeat(64)}`);
+  assert.notEqual(lockfile, app.lockfile);
+  expectError(checkScope("app", appInputs({ lockfile })), /lockfile patchedDependencies entry drifted/);
 });

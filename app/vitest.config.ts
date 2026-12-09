@@ -17,6 +17,9 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
+    // Node 25+ enables its own Web Storage; its `localStorage` global (undefined
+    // without --localstorage-file) shadows happy-dom's. Tests use the DOM's.
+    execArgv: ["--no-experimental-webstorage"],
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.{ts,tsx}"],
     clearMocks: true,

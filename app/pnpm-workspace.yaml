@@ -16,3 +16,9 @@ nodeLinker: hoisted
 
 patchedDependencies:
   '@takazudo/zudo-doc@15.0.3': patches/@takazudo__zudo-doc@15.0.3.patch
+
+# pnpm 11+ fails an install on an unreviewed build script. esbuild arrives only
+# through setup-time tooling; its postinstall never ran under pnpm 10 and the
+# platform binary package works without it, so the script stays refused.
+allowBuilds:
+  esbuild: false

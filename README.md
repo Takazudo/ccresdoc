@@ -112,9 +112,10 @@ End users need nothing beyond the `.app` bundle. To develop or build from source
 - **Tauri CLI** — `cargo install tauri-cli` or `cargo binstall tauri-cli`
 - **pnpm** — used once at build time to install `app/node_modules` (incl. native `zfb` binary)
 
-Setup/build tooling requires Node `>=24` and pnpm `10.30.3` (the exact
-`packageManager` pinned in the root, `app/`, and compatibility-fixture manifests
-and in `scripts/lib/toolchain-contract.mjs`).
+Setup/build tooling requires Node `^24.11.0 || >=26.0.0` (CI runs 26.13.1) and
+pnpm `12.26.0` (the exact `packageManager` pinned in the root, `app/`, and
+compatibility-fixture manifests and in `scripts/lib/toolchain-contract.mjs`).
+These match zudo-front-builder's toolchain.
 
 ## Develop
 
