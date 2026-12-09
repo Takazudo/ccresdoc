@@ -15,3 +15,9 @@ minimumReleaseAgeExclude:
   - "@takazudo/zfb-linux-x64-gnu@8.3.0"
   - "@takazudo/zfb-win32-x64-msvc@8.3.0"
   - "@takazudo/zudo-doc@15.0.3"
+
+# pnpm 11+ fails an install on an unreviewed build script. esbuild arrives only
+# through setup-time tooling; its postinstall never ran under pnpm 10 and the
+# platform binary package works without it, so the script stays refused.
+allowBuilds:
+  esbuild: false
