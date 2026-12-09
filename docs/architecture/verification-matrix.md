@@ -1,6 +1,6 @@
 # CCResDoc architecture and verification contract
 
-CCResDoc uses the published zfb 8.1.5 family and `@takazudo/zudo-doc` 15.0.3.
+CCResDoc uses the published zfb 8.3.0 family and `@takazudo/zudo-doc` 15.0.3.
 The main WebView serves documentation for the active source catalog.
 
 ## Landing and readiness
@@ -220,7 +220,14 @@ no retry-until-success GET counts as evidence. Scenarios:
   `content-fast-path: rebundle=skipped documents=N` with N equal to those
   rewrites, and prepares exactly those documents. The first GET shows the new
   term and not the old one, and search drops the old term in the same
-  generation.
+  generation. Each `content-prepare` line in that tick ends with zfb's
+  `representation=` token (zfb 8.3.0 or newer). The edited ordinary page
+  (`docs/alpha-notes/skills/edited/index`) must report `static`. The landing
+  (`docs/alpha-notes/index`) contains a trusted `<CategoryNav>` and must
+  report `static` too, because zfb's static shape admits required components
+  with literal props. Its first GET must still contain the category link that
+  CategoryNav renders. A missing token, a `failed` or swapped value, or a token
+  for another entry fails the gate (`scripts/lib/content-prepare.test.mjs`).
 - **Addition, then deletion.** Page, navigation, category landing and search
   agree each time.
 - **Generation failure.** An unreadable file keeps the previous revision: the
@@ -231,7 +238,10 @@ no retry-until-success GET counts as evidence. Scenarios:
 
 Every response is checked for absolute temporary paths, and each page for the
 other source's content. Adds and deletes take zfb's full SSR rebundle (about
-10-20 s), not the fast path; only in-place body edits skip it. During the add
+10-20 s), not the fast path; only in-place body edits skip it. zfb starts
+that rebundle when its watcher sees the promoted files, which can be before
+the driver exits. The probe therefore looks for its start from the beginning of
+the publication, not from the commit instant. During the add
 rebundle, pages answer at once with the previous revision. During a delete
 rebundle, zfb may hold a request until publication and answer it then; the
 previous toolchain behaved the same. Swapping the whole mount directory
