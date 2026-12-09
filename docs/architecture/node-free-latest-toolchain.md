@@ -1,7 +1,7 @@
 # Node-free latest-toolchain compatibility decision
 
 Status: the integrated application contract is pinned to zfb
-8.1.5 / zudo-doc 15.0.3 in `scripts/lib/toolchain-contract.mjs`. This document preserves the historical issue #93
+8.3.0 / zudo-doc 15.0.3 in `scripts/lib/toolchain-contract.mjs`. This document preserves the historical issue #93
 architecture decision and its reproducible evidence; the current acceptance
 commands and explicit host-only gaps are in
 [`verification-matrix.md`](verification-matrix.md).
@@ -10,7 +10,7 @@ commands and explicit host-only gaps are in
 
 - The published `@takazudo/zfb`, `@takazudo/zfb-runtime`,
   `@takazudo/zfb-md-wasm`, the lockfile-resolved slugifier, and five native
-  carrier packages use `8.1.5`. The zudo-doc pin is `15.0.3`. The app and the
+  carrier packages use `8.3.0`. The zudo-doc pin is `15.0.3`. The app and the
   compatibility fixture each use a frozen lockfile and validate it, and the
   installed tree, against the hand-written contract rather than against values
   read back from their own manifests.
@@ -150,9 +150,9 @@ The selected native Linux probe served `/` and `/docs/probe/`, emitted the `Prob
 `scripts/lib/toolchain-contract.mjs` is the audited source of truth; the
 summary below must agree with it.
 
-- `@takazudo/zfb`, `@takazudo/zfb-runtime`, and `@takazudo/zfb-md-wasm` use `8.1.5`.
+- `@takazudo/zfb`, `@takazudo/zfb-runtime`, and `@takazudo/zfb-md-wasm` use `8.3.0`.
 - `@takazudo/zudo-doc` uses `15.0.3`. The exact-version `minimumReleaseAgeExclude` entries cover the audited zfb family and zudo-doc.
-- Direct optional platform packages at `8.1.5`: `zfb-darwin-arm64`, `zfb-darwin-x64`, `zfb-linux-arm64-gnu`, `zfb-linux-x64-gnu`, `zfb-win32-x64-msvc`. pnpm installs only the matching host package, but explicit declarations keep the Tauri resolver and cross-platform package map stable.
+- Direct optional platform packages at `8.3.0`: `zfb-darwin-arm64`, `zfb-darwin-x64`, `zfb-linux-arm64-gnu`, `zfb-linux-x64-gnu`, `zfb-win32-x64-msvc`. pnpm installs only the matching host package, but explicit declarations keep the Tauri resolver and cross-platform package map stable.
 - Reachable peers: `zod@4.6.7` and `katex@0.19.1`. KaTeX is reachable even with `math:false` because `createMdxComponents()` imports the package `MathBlock` implementation.
 - App devDependencies: `typescript@5.9.2`, `vitest@4.1.12`, `happy-dom@21.0.4`, `vite@8.3.7` (test resolution only, never a production dependency) and `playwright@1.62.1`. The probe declares only `typescript`.
 
@@ -222,9 +222,9 @@ Schema delta: use zudo-doc's standard passthrough schema. Existing `title`, `des
 
 ## Native/Tauri facts and remaining verification
 
-The current canonical fact for `@takazudo/zfb-darwin-arm64@8.1.5` is a
-102,495,856-byte executable `zfb` at archive mode `0755`, with SHA-256
-`bf71cf7fb80a71bd152ab1469d1cac22fbaf6908351a2a232e9811bfd52b43e8`
+The current canonical fact for `@takazudo/zfb-darwin-arm64@8.3.0` is a
+102,546,416-byte executable `zfb` at archive mode `0755`, with SHA-256
+`c0cf970584c816651a603828f2a3ecbb96d3f771615ce6118edc439319a78c9e`
 (`compatibility/node-free-latest/evidence/package-facts.json`). Its
 runtime path is `app/node_modules/@takazudo/zfb-darwin-arm64/zfb`; the npm JS
 wrapper is Node-based and forbidden at runtime. The Mach-O, package extraction,

@@ -18,6 +18,11 @@
 //   also log `content-fast-path: rebundle=skipped documents=N` with N equal
 //   to the driver's in-place rewrites, proving one tick covered the commit
 //   without an SSR rebundle.
+// - The same tick prepares each rewritten document. zfb's `content-prepare`
+//   line names the representation it chose: the edited ordinary page and the
+//   generated landing whose body is a trusted `<CategoryNav>` both take the
+//   shared static one, and the landing's first GET must still carry the links
+//   CategoryNav renders (see scripts/lib/content-prepare.mjs).
 // - After that signal each URL is fetched exactly once. No sleep and no
 //   retry-until-success GET is used as publication evidence.
 //
@@ -31,6 +36,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { assertRepresentations, categoryNavMarkup, parseContentPrepareLines } from "./lib/content-prepare.mjs";
 import { waitForEmptyGroup } from "./lib/process-group.mjs";
 import { createSseParser } from "./lib/sse-parser.mjs";
 
@@ -208,6 +214,7 @@ let generation = 0;
 // driver promotes; the commit instant is the driver's exit.
 async function publish() {
   generation += 1;
+  const startedAt = performance.now();
   const child = spawn(driver, [workspace, configPath, home, String(generation)], { stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
@@ -225,20 +232,23 @@ async function publish() {
     throw new Error(`runtime-content driver exited ${status} without a result\nstdout: ${stdout}\nstderr: ${stderr}`);
   }
   assert.equal(status === 0 ? "committed" : "failed", result.status, `driver exited ${status}\nstderr: ${stderr}`);
-  return { ...result, committedAt };
+  return { ...result, startedAt, committedAt };
 }
 
 /** Wait for zfb's first page event after `commit`, then return tick facts. */
 async function published(commit) {
   await until(() => pageEvents.some((at) => at > commit.committedAt), `page event for generation ${commit.generation}`);
   const event = pageEvents.find((at) => at > commit.committedAt);
-  const tick = stderrLines.filter(({ at }) => at > commit.committedAt && at <= event).map(({ line }) => line);
+  // zfb's watcher can react to promoted files before the driver exits, so the
+  // tick's lines are collected from the publication start; the publishing
+  // page event itself must still follow the commit.
+  const tick = stderrLines.filter(({ at }) => at > commit.startedAt && at <= event).map(({ line }) => line);
   const fast = tick.map((line) => line.match(/content-fast-path: rebundle=(skipped) documents=(\d+)|content-fast-path: rebundle=(required) reason=(.*)$/)).filter(Boolean);
   return {
     publishMs: Math.round(event - commit.committedAt),
     tick,
     fastPath: fast.map((match) => (match[1] ? { rebundle: "skipped", documents: Number(match[2]) } : { rebundle: "required", reason: match[4] })),
-    prepared: tick.flatMap((line) => line.match(/content-prepare: source=\S+ entry=(\S+)/)?.[1] ?? []),
+    preparations: parseContentPrepareLines(tick),
   };
 }
 
@@ -248,10 +258,13 @@ async function published(commit) {
  * serving) or be held and answered after publication (a removed document: zfb
  * holds requests until the rebundle ends). It must
  * never get an error or a 404 for a page that exists in both revisions.
+ * zfb starts that rebundle when its watcher sees the promoted files, which can
+ * be before the driver exits, so the start is looked for from the publication
+ * start rather than from the commit instant.
  */
 const STRUCTURAL_TICK_ANSWER_MS = 3_000;
 async function duringStructuralTick(commit, { removal }) {
-  await until(() => stderrLines.some(({ at, line }) => at > commit.committedAt && /ssr-bundle: start/.test(line)), "structural tick start");
+  await until(() => stderrLines.some(({ at, line }) => at > commit.startedAt && /ssr-bundle: start/.test(line)), "structural tick start");
   const timed = async (path) => {
     const started = performance.now();
     const response = await fetch(`${base}${path}`);
@@ -416,11 +429,26 @@ async function main() {
     assert.ok(!alphaEntries.some((entry) => entry.body?.includes(term("initial"))), "search must drop the replaced term");
     assert.equal(child.exitCode, null, "the same zfb process keeps serving");
     assert.deepEqual(
-      [...new Set(tick.prepared)].sort(),
+      [...new Set(tick.preparations.map(({ entry }) => entry))].sort(),
       commit.summary.rewritten_files.map((file) => `docs/${file.replace(/\.mdx?$/, "")}`).sort(),
       "the tick must prepare exactly the rewritten documents and nothing else",
     );
-    record("single file update visible on first GET without rebuild", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs, prepared: tick.prepared });
+    // The rewrite invalidated each entry's prepared cache, so this tick, not an
+    // earlier one or a later request, is where both are genuinely prepared.
+    const representations = assertRepresentations(tick.preparations);
+    assert.match(
+      categoryNavMarkup(landing.body, "alpha-notes"),
+      /^<nav[^>]*>.*href="\/docs\/alpha-notes\/skills\/".*<\/nav>$/s,
+      "the landing's CategoryNav must render the skills category link",
+    );
+    record("single file update visible on first GET without rebuild", {
+      marker: commit.marker,
+      summary: commit.summary,
+      fastPath: tick.fastPath,
+      publishMs: tick.publishMs,
+      prepared: tick.preparations,
+      representations,
+    });
   }
 
   // Addition.

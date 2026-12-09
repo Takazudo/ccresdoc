@@ -1,16 +1,16 @@
 {
   "packages": {
     "@takazudo/zfb": {
-      "version": "8.1.5",
-      "integrity": "sha512-iDX7hl2SSICwwptY3X7gmO4Ee8PsZfrE+Y+Jg4Wx/OUnl/gjLGYVwHy5D6j8aeTeto5FimfBclD+M7tCRcEzfw=="
+      "version": "8.3.0",
+      "integrity": "sha512-tMECK0vF15N28J7qgXgiBGhdWUzPv+mV3NGTYcIsbFFet1Sr6mcJrEJpTDyOnMox+5PTfGK3vAg3sI2O3RVcDQ=="
     },
     "@takazudo/zfb-md-wasm": {
-      "version": "8.1.5",
-      "integrity": "sha512-addMxuWYaVJKqJG7AYaRPRrSGpH7zGtR8NpGThW+2WFJffj5252at9977FfqqLKeQAFUeRiqiploTuXJ63yCdg=="
+      "version": "8.3.0",
+      "integrity": "sha512-bh2T/DgCSJiATCFyco20CcmWpGn1boPerZPUi54Pfb2Eo0UWfhOwv5ShNyu5UaBrjkULmHYtj2ZqC59cvlNePg=="
     },
     "@takazudo/zfb-runtime": {
-      "version": "8.1.5",
-      "integrity": "sha512-fPcC1NIF98BMI6uhOverIZkqnvZCwsWS+8bVSUMXvcRgJinNpsPjc98cQz0vkd69XI40Pmj0+0ziUouaqjiJFQ=="
+      "version": "8.3.0",
+      "integrity": "sha512-v8/x8wFui5pFpcCO7i/74O4Z+fjUQmsdIJqBkjNGrVWTZbXypErx84wx+KOjul9J8IMYH7uue+4F30bs04jzVQ=="
     },
     "@takazudo/zudo-doc": {
       "version": "15.0.3",
@@ -19,44 +19,44 @@
   },
   "nativeCarriers": {
     "darwin-arm64": {
-      "package": "@takazudo/zfb-darwin-arm64@8.1.5",
-      "integrity": "sha512-sAAslWciThTF5Bx2PjTnpVYkAUGrhZrPGHgrxgfHxwBrKNiITQCH4cgUXRXBFdWJFnrlGZcKqF0g5B611izFMw==",
+      "package": "@takazudo/zfb-darwin-arm64@8.3.0",
+      "integrity": "sha512-KfUELqw7zhVZLiI2f2kgXGKPfjDkM8I++S6IUCE+lxUl6LJOMVxzN2sLMrdW2pMLanE8ULWudYKrwPJZ+REzWQ==",
       "relativePath": "node_modules/@takazudo/zfb-darwin-arm64/zfb",
       "archiveMode": "0755",
-      "sizeBytes": 102495856,
-      "sha256": "bf71cf7fb80a71bd152ab1469d1cac22fbaf6908351a2a232e9811bfd52b43e8"
+      "sizeBytes": 102546416,
+      "sha256": "c0cf970584c816651a603828f2a3ecbb96d3f771615ce6118edc439319a78c9e"
     },
     "darwin-x64": {
-      "package": "@takazudo/zfb-darwin-x64@8.1.5",
-      "integrity": "sha512-S0wuIIRxS/NUfyFOCGdseIy5OjW7KLu1X7B4lYLDNguMI/YPQtw0ojW1qzPy/wMX1yLoWts/6Sbq5l8FysIwHA==",
+      "package": "@takazudo/zfb-darwin-x64@8.3.0",
+      "integrity": "sha512-Ta2117mUwD/td8Ye7wKkOXFMsbMGtcxJr70h2B3I+KFO6xsYtVLbLdcTOSmEMX/VW7iJGKvQYFZDCEbPs1Md/w==",
       "relativePath": "node_modules/@takazudo/zfb-darwin-x64/zfb",
       "archiveMode": "0755",
-      "sizeBytes": 106438736,
-      "sha256": "1841180f86b8bdcdc1af8cabd6d1e207946995520efd65cafcf20a1a6c7a3f49"
+      "sizeBytes": 106537200,
+      "sha256": "46967087a049cf63d70b46395d7c28441dd3088f3ec7d25f1359f8b2748736b6"
     },
     "linux-arm64-gnu": {
-      "package": "@takazudo/zfb-linux-arm64-gnu@8.1.5",
-      "integrity": "sha512-SDqjqPCuwBpdJv6VoxmBxElRvBfmT3pKDBkX0RzE0cszUSVrzyIOO2tj2yfrI8sivmnnWOrr8HTCdASQNTnenA==",
+      "package": "@takazudo/zfb-linux-arm64-gnu@8.3.0",
+      "integrity": "sha512-akaqAlaOpPoIrUX1+Sp3IgqQKzvzCAQfEz4mqKzfA6eeYVUMyj6t9gNbA57xaqI/Pn47H+N9KkbdJbICD82PZg==",
       "relativePath": "node_modules/@takazudo/zfb-linux-arm64-gnu/zfb",
       "archiveMode": "0755",
-      "sizeBytes": 107968000,
-      "sha256": "d1e55a3cbc81cc6718f9d701e453ca59f29526bfefc951d69ad4b81b5b2e0162"
+      "sizeBytes": 108033536,
+      "sha256": "b9786cea64ad185d8bbdfac3f0772bd1235c6c0f3a74dc17866b0f99c8c48dbd"
     },
     "linux-x64-gnu": {
-      "package": "@takazudo/zfb-linux-x64-gnu@8.1.5",
-      "integrity": "sha512-1GeGBzmcQaDkwnpkzxFnRoKNpzyQ67l1OA/x9MPTe0rqw6QyDskr7yl2NRqdFDbj92P8R/1NWFmxbAli+aIdIQ==",
+      "package": "@takazudo/zfb-linux-x64-gnu@8.3.0",
+      "integrity": "sha512-Qhqxyws301WL8pwPQxgArnpWcGs6z9k4nXzNDDcZvaPRqBrHB07yst3o5HBlR/fh1tW+sYeKYLL3ky49CsYueA==",
       "relativePath": "node_modules/@takazudo/zfb-linux-x64-gnu/zfb",
       "archiveMode": "0755",
-      "sizeBytes": 114968784,
-      "sha256": "44457d6b6a713f1b926c5cdd7aeed883a60e9b3ec722e4fb4afe9db580cb5877"
+      "sizeBytes": 114993360,
+      "sha256": "daa2c84d2d2829163e410888bdd829e2eba638d9f00256654b02883c40be7abe"
     },
     "win32-x64-msvc": {
-      "package": "@takazudo/zfb-win32-x64-msvc@8.1.5",
-      "integrity": "sha512-bVx+E9nMBjJ1y9B42/PbPTA7iZxnLpQo91cxdruY+8kGEjEq/MBRGDwPvF8J9y+SGoXo1bJsEgY9M1VzNVFYmA==",
+      "package": "@takazudo/zfb-win32-x64-msvc@8.3.0",
+      "integrity": "sha512-C8WhhIjd5JC0FnOXwRHdOm6jABHWiP556MqoDJkrdG3SrVzj2dwuv6niRysH9N8e3yraTQEhWsmYD7FRFEEZ6g==",
       "relativePath": "node_modules/@takazudo/zfb-win32-x64-msvc/zfb.exe",
       "archiveMode": "0644",
-      "sizeBytes": 114977792,
-      "sha256": "211dcd124daa6ee9fc11da879bc6a77ff8482dc67876dd06958de9ebaf603901"
+      "sizeBytes": 114922496,
+      "sha256": "f201a0d48320c9a1242e503544d53e70f535dfa337ed6a9b0bc26101dd1fddf5"
     }
   }
 }
