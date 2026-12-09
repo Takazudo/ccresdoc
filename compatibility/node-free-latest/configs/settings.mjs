@@ -1,6 +1,6 @@
 export const probeSettings = {
   siteName: "CCResDoc compatibility probe",
-  siteDescription: "zfb 8.1.5 + zudo-doc 15.0.3 node-free architecture probe",
+  siteDescription: "zfb 8.3.0 + zudo-doc 15.0.3 node-free architecture probe",
   port: 4892,
   base: "/",
   trailingSlash: true,
