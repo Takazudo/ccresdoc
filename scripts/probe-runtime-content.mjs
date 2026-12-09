@@ -239,7 +239,10 @@ async function publish() {
 async function published(commit) {
   await until(() => pageEvents.some((at) => at > commit.committedAt), `page event for generation ${commit.generation}`);
   const event = pageEvents.find((at) => at > commit.committedAt);
-  const tick = stderrLines.filter(({ at }) => at > commit.committedAt && at <= event).map(({ line }) => line);
+  // zfb's watcher can react to promoted files before the driver exits, so the
+  // tick's lines are collected from the publication start; the publishing
+  // page event itself must still follow the commit.
+  const tick = stderrLines.filter(({ at }) => at > commit.startedAt && at <= event).map(({ line }) => line);
   const fast = tick.map((line) => line.match(/content-fast-path: rebundle=(skipped) documents=(\d+)|content-fast-path: rebundle=(required) reason=(.*)$/)).filter(Boolean);
   return {
     publishMs: Math.round(event - commit.committedAt),

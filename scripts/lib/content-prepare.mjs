@@ -3,26 +3,28 @@
 // hit prints nothing. Since zfb 8.3.0 (zudo-front-builder#4986) the line ends
 // with `representation=static|executable|failed`.
 
-const LINE = /content-prepare: source=(\S+) entry=(\S+) compiles=(\d+)(?: representation=(\S+))?\s*$/;
+const LINE = /content-prepare: source=(\S+) entry=(\S+) compiles=(\d+)/;
+const REPRESENTATION = /\srepresentation=(\S+)/;
 
 // The probe's single body edit rewrites these generated entries in place.
 // zfb's static shape (#4901) admits literal tags, literal props and required
 // PascalCase components, so the trusted landing whose body is
 // `<CategoryNav category="alpha-notes" />` is static too: CategoryNav itself
 // still runs through the component map when the page renders. zfb keeps the
-// executable module for expressions, imports and non-literal exports, which
-// the generator never emits.
+// executable module for imports, non-literal props/expressions and
+// non-literal exports; these generated entries contain none of them.
 export const ORDINARY_ENTRY = "docs/alpha-notes/skills/edited/index";
 export const CATEGORY_NAV_ENTRY = "docs/alpha-notes/index";
 export const EXPECTED_REPRESENTATIONS = Object.freeze({
   [ORDINARY_ENTRY]: "static",
   [CATEGORY_NAV_ENTRY]: "static",
+  "docs/beta-docs/index": "static",
 });
 
 export function parseContentPrepare(line) {
   const match = LINE.exec(line);
   if (!match) return null;
-  return { source: match[1], entry: match[2], compiles: Number(match[3]), representation: match[4] ?? null };
+  return { source: match[1], entry: match[2], compiles: Number(match[3]), representation: REPRESENTATION.exec(line)?.[1] ?? null };
 }
 
 export function parseContentPrepareLines(lines) {
@@ -59,8 +61,11 @@ export function assertRepresentations(preparations, expected = EXPECTED_REPRESEN
 export function categoryNavMarkup(body, sourceId) {
   const start = body.indexOf(`data-ccresdoc-source="${sourceId}"`);
   if (start < 0) return "";
-  const open = body.indexOf("<nav", start);
+  const tagEnd = body.indexOf(">", start);
+  if (tagEnd < 0 || body[tagEnd - 1] === "/") return "";
+  const divEnd = body.indexOf("</div>", tagEnd);
+  const open = body.indexOf("<nav", tagEnd);
   const close = body.indexOf("</nav>", open);
-  if (open < 0 || close < 0) return "";
+  if (open < 0 || close < 0 || divEnd < 0 || close > divEnd) return "";
   return body.slice(open, close + "</nav>".length);
 }

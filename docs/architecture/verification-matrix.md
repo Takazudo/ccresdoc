@@ -223,7 +223,7 @@ no retry-until-success GET counts as evidence. Scenarios:
   generation. Each `content-prepare` line in that tick ends with zfb's
   `representation=` token (zfb 8.3.0 or newer). The edited ordinary page
   (`docs/alpha-notes/skills/edited/index`) must report `static`. The landing
-  (`docs/alpha-notes/index`) contains a trusted `<CategoryNav>` and must
+  (`docs/alpha-notes/index`, like `docs/beta-docs/index`) contains a trusted `<CategoryNav>` and must
   report `static` too, because zfb's static shape admits required components
   with literal props. Its first GET must still contain the category link that
   CategoryNav renders. A missing token, a `failed` or swapped value, or a token
