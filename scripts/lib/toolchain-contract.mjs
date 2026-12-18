@@ -3,10 +3,10 @@
 // manifests, lockfiles and installed trees against them, never against
 // values read back from the manifests themselves.
 
-export const ZFB_VERSION = "8.3.0";
-export const ZUDO_DOC_VERSION = "15.0.3";
+export const ZFB_VERSION = "9.2.0";
+export const ZUDO_DOC_VERSION = "17.0.2";
 export const PACKAGE_MANAGER = "pnpm@12.26.0";
-export const NODE_ENGINE = "^24.11.0 || >=26.0.0";
+export const NODE_ENGINE = ">=26.15.0";
 export const PNPM_ENGINE = ">=12.0.0";
 export const MINIMUM_RELEASE_AGE = 1440;
 // pnpm 11+ `allowBuilds` decisions; every other build script stays unreviewed and fails install.
@@ -45,7 +45,7 @@ export const PROBE_DEV_DEPENDENCIES = Object.freeze({
   typescript: "5.9.2",
 });
 
-// Exempt only the exact audited first-party tuple (8.3.0/15.0.3) from the
+// Exempt only the exact audited first-party tuple (9.2.0/17.0.2) from the
 // 1440-minute release-age window, retaining the age gate for all other
 // dependencies; a future audited bump can then land without waiting a day.
 export const RELEASE_AGE_EXCLUDES = Object.freeze([
@@ -56,16 +56,6 @@ export const RELEASE_AGE_EXCLUDES = Object.freeze([
   `@takazudo/zfb-slugify@${ZFB_VERSION}`,
   `@takazudo/zudo-doc@${ZUDO_DOC_VERSION}`,
 ]);
-
-// The target package removed desktop Find entirely. The host owns Find in
-// app/src/browser-chrome/find-in-page; this narrow package patch keeps native
-// Search shortcut ownership, refresh and the disabled ZDTP runtime boundary.
-export const ZUDO_DOC_PATCH = Object.freeze({
-  name: "@takazudo/zudo-doc",
-  version: ZUDO_DOC_VERSION,
-  path: `patches/@takazudo__zudo-doc@${ZUDO_DOC_VERSION}.patch`,
-  hash: "c708c28fa1b0822a1a538e887e13d62ec8ba11008bd6df503ceff0f44a0a0098",
-});
 
 // zudo-doc dependencies reachable from the package exports the app imports
 // (route-context -> extract-headings -> parse5). Every other zudo-doc
@@ -95,7 +85,9 @@ export const SCOPES = Object.freeze({
       optionalDependencies: CARRIER_DEPENDENCIES,
       devDependencies: APP_DEV_DEPENDENCIES,
     },
-    patches: [ZUDO_DOC_PATCH],
+    // zudo-doc 17 ships host-controlled Search commands and a disabled ZDTP
+    // gate, so the app consumes the unpatched upstream package too.
+    patches: [],
   },
   probe: {
     name: "@ccresdoc/node-free-latest-probe",
@@ -104,7 +96,6 @@ export const SCOPES = Object.freeze({
       optionalDependencies: CARRIER_DEPENDENCIES,
       devDependencies: PROBE_DEV_DEPENDENCIES,
     },
-    // The probe stays an unpatched upstream consumer.
     patches: [],
   },
 });

@@ -197,6 +197,7 @@ const PAGE_ISLANDS = [
   "DesktopTocToggle",
   "FindInPageInit",
   "MobileToc",
+  "SectionCueTooltip",
   "SettingsHeaderButton",
   "SidebarToggle",
   "SidebarTree",
@@ -414,7 +415,7 @@ describe("host-owned package route adapters", () => {
     const siteSearch = shell.querySelector<HTMLElement>("site-search");
     expect(siteSearch).not.toBeNull();
     expect(siteSearch?.getAttribute("data-base")).toBe("/docs/");
-    expect(siteSearch?.getAttribute("data-disable-built-in-shortcut")).toBe("true");
+    expect(siteSearch?.hasAttribute("data-disable-built-in-shortcut")).toBe(true);
     const mobileToggle = shell.querySelector<HTMLElement>(
       '[data-zfb-island="SidebarToggle"]',
     );

@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": "^24.11.0 || >=26.0.0",
+    "node": ">=26.15.0",
     "pnpm": ">=12.0.0"
   },
   "description": "CCResDoc zudo-doc consumer \u2014 built by zfb, served node-free by `zfb dev` (port 4892) under the Tauri sidecar host",
@@ -31,19 +31,19 @@
     "check": "pnpm run validate:dependencies && pnpm run validate:theme-packs && pnpm run typecheck && pnpm run check:zfb && pnpm run test:run && pnpm run test:settings && pnpm run test:theme-packs"
   },
   "dependencies": {
-    "@takazudo/zfb": "8.3.0",
-    "@takazudo/zfb-md-wasm": "8.3.0",
-    "@takazudo/zfb-runtime": "8.3.0",
-    "@takazudo/zudo-doc": "15.0.3",
+    "@takazudo/zfb": "9.2.0",
+    "@takazudo/zfb-md-wasm": "9.2.0",
+    "@takazudo/zfb-runtime": "9.2.0",
+    "@takazudo/zudo-doc": "17.0.2",
     "katex": "0.19.1",
     "zod": "4.6.7"
   },
   "optionalDependencies": {
-    "@takazudo/zfb-darwin-arm64": "8.3.0",
-    "@takazudo/zfb-darwin-x64": "8.3.0",
-    "@takazudo/zfb-linux-arm64-gnu": "8.3.0",
-    "@takazudo/zfb-linux-x64-gnu": "8.3.0",
-    "@takazudo/zfb-win32-x64-msvc": "8.3.0"
+    "@takazudo/zfb-darwin-arm64": "9.2.0",
+    "@takazudo/zfb-darwin-x64": "9.2.0",
+    "@takazudo/zfb-linux-arm64-gnu": "9.2.0",
+    "@takazudo/zfb-linux-x64-gnu": "9.2.0",
+    "@takazudo/zfb-win32-x64-msvc": "9.2.0"
   },
   "devDependencies": {
     "happy-dom": "21.0.4",

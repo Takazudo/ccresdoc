@@ -225,7 +225,7 @@ export function checkScopesAgree(appPackageJson, probePackageJson) {
   return errors;
 }
 
-/** Installed-tree check: versions, the host's native carrier, and patch application. */
+/** Installed-tree check: versions, the host's native carrier, and the upstream Search/ZDTP surface. */
 export function checkInstalled(scopeKey, root, { platform = process.platform, arch = process.arch } = {}) {
   const scope = SCOPES[scopeKey];
   const errors = [];
@@ -258,11 +258,11 @@ export function checkInstalled(scopeKey, root, { platform = process.platform, ar
   };
   const find = read("find-in-page", "index.js");
   const search = read("search-widget-script", "index.js");
-  const zdtp = read("zdtp-loader.js");
-  const patched = !find && search.includes("refreshSearch") && zdtp.startsWith("throw new Error(");
-  if (scope.patches.length > 0 && !patched) errors.push(`${scopeKey} installed zudo-doc is missing the controlled Search/zdtp patch or still carries retired Find`);
-  if (scope.patches.length === 0 && (find || search.includes("refreshSearch"))) {
-    errors.push(`${scopeKey} installed zudo-doc must be the unpatched upstream package`);
-  }
+  const zdtpGate = read("zdtp-loader-gate.js");
+  if (find) errors.push(`${scopeKey} installed zudo-doc still carries retired Find`);
+  // The host owns Search shortcuts through the upstream command API, and the
+  // node-free build relies on the disabled ZDTP gate the package ships.
+  if (!search.includes("refreshSearch")) errors.push(`${scopeKey} installed zudo-doc lacks the Search command API`);
+  if (!zdtpGate.includes("rejectDisabledZdtpLoader")) errors.push(`${scopeKey} installed zudo-doc lacks the disabled ZDTP gate`);
   return errors;
 }

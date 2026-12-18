@@ -50,7 +50,7 @@ describe("controlled search commands", () => {
 
     expect(dialog.open).toBe(true);
     expect(document.activeElement).toBe(input);
-    expect(fetch).toHaveBeenCalledWith("/docs/search-index.json");
+    expect(fetch).toHaveBeenCalledWith("/docs/search-index.json", expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
     expect(() => openSearch({ refresh: false })).not.toThrow();
 
@@ -118,7 +118,7 @@ describe("controlled search commands", () => {
     expect(document.documentElement.style.overflow).toBe("hidden");
     search.remove();
     document.dispatchEvent(new CustomEvent(SEARCH_COMMAND_EVENT, {
-      detail: { action: "open", refresh: true },
+      detail: { type: "open", refresh: true },
     }));
     expect(dialog.open).toBe(false);
     expect(document.documentElement.style.overflow).toBe("");

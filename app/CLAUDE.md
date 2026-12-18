@@ -14,9 +14,9 @@ documents, frontmatter or search payloads. The app-owned manager and docs home d
 ## Architecture
 
 - **Framework**: zudo-react islands + zfb SSG (no Preact)
-- **Published toolchain**: `@takazudo/zfb@8.3.0` plus native carrier packages
+- **Published toolchain**: `@takazudo/zfb@9.2.0` plus native carrier packages
   (the host resolves the matching package-root `zfb` binary) and
-  `@takazudo/zudo-doc@15.0.3` (components)
+  `@takazudo/zudo-doc@17.0.2` (components)
 - **Port**: 4892 (pinned in `zfb.config.ts`)
 - **Node-free mode**: Zero `.mjs` plugins → no `plugin-host.mjs` spawned
 - **Collections**: single `"docs"` collection at `src/content/docs/`
@@ -63,11 +63,12 @@ single-source mechanism in JSON; `scripts/check-zfb-pin.sh` is the enforcement g
 The audited tuple is written by hand in `scripts/lib/toolchain-contract.mjs`;
 the validators compare manifests, lockfiles and installed trees against it, never
 against values read back from the manifests. The first-party zfb packages and
-all five native platform packages are pinned to `8.3.0`; zudo-doc is pinned to
-`15.0.3`. The audited 8.3.0 family and 15.0.3 are exact-version `minimumReleaseAge` exclusions. Reachable runtime peers
+all five native platform packages are pinned to `9.2.0`; zudo-doc is pinned to
+`17.0.2`. The audited 9.2.0 family and 17.0.2 are exact-version `minimumReleaseAge` exclusions. Reachable runtime peers
 are pinned to `zod@4.6.7` and `katex@0.19.1`. Preact, `preact-render-to-string`,
 `@types/react` and the other packages in `FORBIDDEN_DIRECT_DEPENDENCIES` must not
-be declared. The single zudo-doc patch is described in
+be declared. zudo-doc is consumed unpatched; the app-owned Find and the
+upstream Search command contract are described in
 `docs/architecture/zudo-doc-find-search-patch.md`.
 The Cloudflare adapter and legacy local Markdown mirrors are intentionally absent:
 zudo-doc supplies the selected Markdown pipeline while CCResDoc's Rust generator

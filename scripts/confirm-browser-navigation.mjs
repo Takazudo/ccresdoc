@@ -17,7 +17,6 @@
  */
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -28,7 +27,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { guardDocumentReloads, readPlantedState, recordDiagnostics, waitForDevSettled } from "./browser-harness.mjs";
 import { waitForLoadControls } from "./lib/load-controls.mjs";
-import { ZUDO_DOC_PATCH } from "./lib/toolchain-contract.mjs";
 import { RUNTIME_APP_FILES } from "./runtime-workspace-files.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -164,7 +162,6 @@ function assertRepositoryContracts() {
   // make that privacy boundary visible to the browser gate itself.
   const runtimeFiles = readFileSync(join(repoRoot, "scripts/runtime-workspace-files.mjs"), "utf8");
   for (const required of [
-    ZUDO_DOC_PATCH.path,
     "src/browser-chrome/command-catalog.json",
     "src/browser-chrome/adapter.ts",
     "src/browser-chrome/history.ts",
@@ -193,12 +190,7 @@ function assertRepositoryContracts() {
     const source = readFileSync(join(generatedPermissions, file), "utf8");
     assert.doesNotMatch(source, /\*|allow-all|test-only|fixture/i, `${file} contains a broad/test-only permission`);
   }
-  assert.equal(
-    createHash("sha256").update(readFileSync(join(appRoot, ZUDO_DOC_PATCH.path))).digest("hex"),
-    ZUDO_DOC_PATCH.hash,
-    "the controlled Search/ZDTP patch bytes drifted",
-  );
-  assert.deepEqual(readdirSync(join(appRoot, "patches")), [ZUDO_DOC_PATCH.path.slice("patches/".length)], "only the zudo-doc patch may exist");
+  assert(!existsSync(join(appRoot, "patches")), "the app consumes unpatched zudo-doc; no consumer patch may exist");
 }
 
 function nativeZfbPath() {
@@ -1509,20 +1501,20 @@ async function assertMobileAppearanceEscape(page, origin) {
     { timeout: browserTimeoutMs },
   );
 
-  const appearanceTrigger = drawer.locator('button[aria-haspopup="menu"][aria-label^="Appearance:"]');
+  const appearanceTrigger = drawer.locator('button[aria-haspopup="dialog"][aria-label^="Appearance:"]');
   await appearanceTrigger.waitFor({ state: "visible", timeout: browserTimeoutMs });
   await page.waitForFunction(() => {
-    const trigger = document.querySelector('[data-zd-mobile-sidebar] button[aria-haspopup="menu"][aria-label^="Appearance:"]');
+    const trigger = document.querySelector('[data-zd-mobile-sidebar] button[aria-haspopup="dialog"][aria-label^="Appearance:"]');
     return trigger !== null && trigger.getAttribute("aria-disabled") !== "true";
   }, undefined, { timeout: browserTimeoutMs });
   await appearanceTrigger.click();
-  const appearanceMenu = page.getByRole("menu", { name: "Appearance", exact: true });
+  const appearanceMenu = page.getByRole("dialog", { name: "Appearance", exact: true });
   await appearanceMenu.waitFor({ state: "visible", timeout: browserTimeoutMs });
 
   await page.keyboard.press("Escape");
   await appearanceMenu.waitFor({ state: "hidden", timeout: browserTimeoutMs });
   await page.waitForFunction(() => {
-    const trigger = document.querySelector('[data-zd-mobile-sidebar] button[aria-haspopup="menu"][aria-label^="Appearance:"]');
+    const trigger = document.querySelector('[data-zd-mobile-sidebar] button[aria-haspopup="dialog"][aria-label^="Appearance:"]');
     return trigger !== null && document.activeElement === trigger;
   }, undefined, { timeout: browserTimeoutMs });
   assert.equal(
@@ -1586,12 +1578,15 @@ async function assertOverflowMenuPaintsAboveHeader(page, origin) {
   await page.keyboard.press("Escape");
 }
 
-// zudo-doc 5.28 renders ThemeToggle as an Appearance menu; picking a menuitemradio changes the theme.
+// zudo-doc 17 renders ThemeToggle as a modal Appearance dialog; picking a scheme radio changes the theme.
 async function chooseTheme(page, label) {
   const trigger = page.locator('[data-zfb-island="ThemeToggle"] button').first();
   await trigger.waitFor({ state: "visible", timeout: browserTimeoutMs });
   await trigger.click();
-  await page.getByRole("menuitemradio", { name: label }).click();
+  const dialog = page.getByRole("dialog", { name: "Appearance", exact: true });
+  await dialog.getByRole("radio", { name: label }).click();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden", timeout: browserTimeoutMs });
 }
 
 async function assertThemeArtifacts(page, origin) {

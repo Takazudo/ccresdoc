@@ -9,7 +9,6 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { ZUDO_DOC_PATCH } from "./lib/toolchain-contract.mjs";
 
 // This is intentionally a file-level allowlist.  The app source tree also
 // contains tests and, after a launch, generated resource details.  A recursive
@@ -18,7 +17,6 @@ export const RUNTIME_APP_FILES = Object.freeze([
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
-  ZUDO_DOC_PATCH.path,
   "tsconfig.json",
   "zfb.config.ts",
   "pages/404.tsx",

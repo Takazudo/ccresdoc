@@ -6,31 +6,22 @@ import wholesale from "../configs/wholesale.mjs";
 
 const names = (config) => (config.plugins ?? []).map((plugin) => plugin.name);
 
-// zudo-doc 15.0.3's preset adds `doc-sources`, `img-src-check` and three disabled-feature
-// loader shields (`zdtp-loader`, `katex-loader`, `diff-loader`) for features
-// the probe settings leave off. The shields keep package-owned configs
-// building without those optional peers; the `plugins: []` configs below drop
-// them, which is why the app carries a zdtp-loader stub in its own zudo-doc
-// patch. katex is a declared runtime dependency and the diff edge is a
-// server-side dynamic import with a null fallback, so neither needs a stub.
+// zudo-doc 17's preset adds `doc-sources` and `img-src-check`. The disabled
+// optional-peer features (zdtp, katex, diff) stay off the bundle graph through
+// package-owned disabled gates, so no loader plugin is registered while they
+// are off and the `plugins: []` configs below need no consumer stub.
 assert.deepEqual(names(wholesale), [
   "@takazudo/zudo-doc/plugins/routes",
   "@takazudo/zudo-doc/plugins/doc-sources",
   "@takazudo/zudo-doc/plugins/search-index",
   "@takazudo/zudo-doc/plugins/theme-packs",
   "@takazudo/zudo-doc/plugins/img-src-check",
-  "@takazudo/zudo-doc/plugins/zdtp-loader",
-  "@takazudo/zudo-doc/plugins/katex-loader",
-  "@takazudo/zudo-doc/plugins/diff-loader",
 ]);
 assert.deepEqual(names(routesOff), [
   "@takazudo/zudo-doc/plugins/doc-sources",
   "@takazudo/zudo-doc/plugins/search-index",
   "@takazudo/zudo-doc/plugins/theme-packs",
   "@takazudo/zudo-doc/plugins/img-src-check",
-  "@takazudo/zudo-doc/plugins/zdtp-loader",
-  "@takazudo/zudo-doc/plugins/katex-loader",
-  "@takazudo/zudo-doc/plugins/diff-loader",
 ]);
 assert.deepEqual(names(selected), []);
 assert.deepEqual(names(manual), []);

@@ -362,12 +362,28 @@ async function waitForHostReady(oraclePage, child, samples, workspace) {
   throw new Error(`timed out waiting for independent host readiness after ${readyTimeoutMs}ms; last sample=${JSON.stringify(samples.at(-1))}; zfb output tail:\n${child.output.slice(-6000)}`);
 }
 
-// zudo-doc 5.28 renders ThemeToggle as an Appearance menu (aria-haspopup),
-// so a trigger click only opens it; the theme changes on picking a menuitemradio.
+// zudo-doc 17 renders ThemeToggle as a trigger (aria-haspopup="dialog") that
+// opens a modal Appearance dialog; the theme changes on picking a scheme radio,
+// and the dialog stays open (keeping the page inert) until it is closed.
 async function chooseOppositeTheme(page, trigger, currentTheme) {
   await trigger.click();
   const label = currentTheme === "dark" ? "Light" : "Dark";
-  await page.getByRole("menuitemradio", { name: label }).click();
+  const dialog = page.locator("dialog[data-zd-appearance]");
+  await dialog.getByRole("radio", { name: label }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog.waitFor({ state: "detached", timeout: 5_000 });
+}
+
+// zudo-doc 17 hides the ThemePackSwitcher launcher whenever the header carries
+// the Appearance trigger; the switcher island is reached through that dialog's
+// "Browse all" button, which opens the island's own gallery dialog.
+async function browseThemePacks(page, trigger) {
+  await trigger.click();
+  await page.locator("dialog[data-zd-appearance]").getByRole("button", { name: "Browse all theme packs" }).click();
+  const gallery = page.locator('[data-zfb-island="ThemePackSwitcher"] dialog[aria-labelledby="zd-theme-pack-dialog-title"]');
+  await gallery.waitFor({ state: "visible", timeout: 5_000 });
+  await gallery.getByRole("button", { name: "Close", exact: true }).click();
+  await gallery.waitFor({ state: "hidden", timeout: 5_000 });
 }
 
 async function assertBrowserSurface(browser, firstReady, samples, workspace) {
@@ -430,10 +446,7 @@ async function runBrowserSurface({ context, page, diagnostics, reloadGuard, base
     { timeout: 5_000 },
   );
 
-  const launcher = page.locator('[data-zfb-island="ThemePackSwitcher"] [data-switcher-launcher]').first();
-  await launcher.click();
-  await page.locator('[data-zfb-island="ThemePackSwitcher"] [data-switcher-card][role="dialog"]').waitFor({ state: "visible", timeout: 5_000 });
-  await launcher.click();
+  await browseThemePacks(page, themeToggle);
 
   // Sample zudo-doc's own pending state at frame cadence during a client-router
   // swap. Pending is allowed only for the remount's synchronous load pass;
@@ -494,9 +507,7 @@ async function runBrowserSurface({ context, page, diagnostics, reloadGuard, base
     postSwapTheme,
     { timeout: 5_000 },
   );
-  const postSwapLauncher = page.locator('[data-zfb-island="ThemePackSwitcher"] [data-switcher-launcher]').first();
-  await postSwapLauncher.click();
-  await page.locator('[data-zfb-island="ThemePackSwitcher"] [data-switcher-card][role="dialog"]').waitFor({ state: "visible", timeout: 5_000 });
+  await browseThemePacks(page, postSwapToggle);
 
   const finalModuleFailures = [...moduleRequests.values()].filter((record) => record.status === null || record.status < 200 || record.status >= 300);
   await assertWithDump(failedRequests.length === 0, `router swap produced failed module requests: ${JSON.stringify(failedRequests)}`);

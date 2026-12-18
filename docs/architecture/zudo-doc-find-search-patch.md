@@ -1,14 +1,13 @@
-# Controlled Find and Search after zudo-doc 15
+# Controlled Find and Search on unpatched zudo-doc
 
-CCResDoc uses `@takazudo/zudo-doc@15.0.3` with one scoped consumer patch,
-`app/patches/@takazudo__zudo-doc@15.0.3.patch`. Its SHA-256 is recorded in
-`scripts/lib/toolchain-contract.mjs` and verified against the patch, lockfile,
-workspace policy and installed package by `pnpm run check:dependencies`.
-The independent compatibility fixture remains unpatched.
+CCResDoc consumes `@takazudo/zudo-doc@17.0.2` unpatched, like the independent
+compatibility fixture. The dependency contract rejects any reintroduced
+`patchedDependencies` entry, and the installed-tree check requires the upstream
+Search command API and the disabled ZDTP gate this app relies on.
 
 ## Find in Page
 
-zudo-doc 11 retired its Tauri-only Find export, and 15 has no
+zudo-doc 11 retired its Tauri-only Find export, and current releases have no
 `@takazudo/zudo-doc/find-in-page` subpath. CCResDoc retains the controlled
 native Find behavior in `app/src/browser-chrome/find-in-page/`. This is the
 published 10.0.2 implementation with CCResDoc's former consumer patch applied.
@@ -18,31 +17,31 @@ while the Find island opts out of its built-in shortcut. It excludes hidden,
 chrome and control text, removes marks on route change, and restores the
 original document text on close.
 
-## Search patch
+## Search
 
-The 15.0.3 patch changes only the package's published SearchWidget,
-search-widget-script and ZDTP loader files. SearchWidget gets a
-`disableBuiltInShortcut` prop and WebKit-safe input attributes. The script
-exposes open, close and refresh commands, suppresses its built-in `Cmd/Ctrl+K`
-listener when CCResDoc owns shortcuts, rejects older in-flight index responses,
-and cleans up listeners and timers when disconnected. It retains the package's
-fetch, scoring, result rendering and paging engine. This preserves user-rebound
-shortcuts and live search after native source publication.
+zudo-doc 17.0.0 shipped what the former 15.0.3 consumer patch added:
+SearchWidget's `disableBuiltInShortcut` prop, and
+`@takazudo/zudo-doc/search-widget-script`'s `openSearch`, `closeSearch`,
+`refreshSearch` and `SEARCH_COMMAND_EVENT` (`zudo-doc:search-command`, detail
+`{ type, refresh }`). The upstream element also rejects superseded index
+fetches, aborts in-flight work and removes its listeners and timers on
+disconnect, and sets WebKit's `autocorrect="off"` on the input. The app opens
+Search through `openSearch()` and opts out of the built-in `Cmd/Ctrl+K`
+listener, which preserves user-rebound shortcuts and live search after native
+source publication.
 
-The package's `zdtp-loader.js` is replaced with the disabled loader text the
-package's own plugin would serve. CCResDoc deliberately runs with `plugins: []`
-and has no `@takazudo/zdtp` peer because the design-token panel is off. Without
-this shield, the static chrome import reaches an absent optional peer and the
-node-free build fails.
+## Disabled optional peers
 
-The compatibility fixture tests unpatched upstream configuration. CCResDoc's
-app tests exercise both the app-owned Find engine and the patched Search commands,
-including shortcut ownership and stale response rejection. The runtime source
-allowlist includes the patch and the app-owned Find files so frozen installs and
-packaged bundles carry the same behavior.
+CCResDoc runs with `plugins: []` and declares no `@takazudo/zdtp`, `diff` or
+`@takazudo/zudo-doc-history-server` peer. Since 17.0.0 the always-bundled graph
+imports package-owned disabled gates (`zdtp-loader-gate`, `katex-loader-gate`,
+`diff-loader-gate`), and only a feature's own loader plugin swaps in the real
+loader. The former `zdtp-loader.js` shield is therefore unnecessary.
 
-Remove the Search patch only when an upstream release provides controlled
-open/close/refresh and host shortcut opt-out, or after CCResDoc adopts an
-app-owned Search widget with equivalent behavior. Remove the ZDTP shield only
-when upstream makes the disabled import self-contained or CCResDoc enables and
-bundles that peer.
+## Tests
+
+CCResDoc's app tests exercise both the app-owned Find engine and the upstream
+Search commands, including shortcut ownership and stale response rejection.
+The runtime source allowlist includes the app-owned Find files so frozen
+installs and packaged bundles carry the same behavior. Reintroduce a consumer
+patch only with a matching contract entry, hash and documentation here.

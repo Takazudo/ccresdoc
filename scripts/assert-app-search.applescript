@@ -37,7 +37,13 @@ on run argv
       if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
       keystroke "a" using command down
       if not frontmost then error "Probe-owned CCResDoc lost keyboard focus"
+      -- An active Japanese input method would compose the term into kana.
+      -- Eisu (key code 102) selects its alphanumeric mode; Latin layouts ignore it.
+      key code 102
+      delay 0.2
       keystroke searchTerm
+      set typedText to my wait_for_field_value(searchInput, searchTerm, 30)
+      if typedText is not searchTerm then error "Search field holds '" & typedText & "' instead of the typed term; the active input source rewrote the keystrokes"
 
       set resultLink to my wait_for_result_link(front window, searchTerm, 200)
       if resultLink is missing value then error "Search dialog returned no accessible result for term '" & searchTerm & "'"
@@ -231,6 +237,20 @@ on wait_for_search_input(dialogElement, attempts)
   end repeat
   return missing value
 end wait_for_search_input
+
+on wait_for_field_value(fieldElement, expected, attempts)
+  set seen to ""
+  repeat with attempt from 1 to attempts
+    tell application "System Events"
+      try
+        set seen to (value of fieldElement) as text
+      end try
+    end tell
+    if seen is expected then return seen
+    delay 0.1
+  end repeat
+  return seen
+end wait_for_field_value
 
 on find_result_link(dialogElement, term)
   set candidates to my all_accessible_elements(dialogElement)
