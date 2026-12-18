@@ -37,7 +37,8 @@
             "tags": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
               }
             },
             "search_exclude": {
@@ -68,6 +69,9 @@
               "type": "boolean"
             },
             "hide_toc": {
+              "type": "boolean"
+            },
+            "reserve_toc_space": {
               "type": "boolean"
             },
             "wide": {
@@ -156,7 +160,7 @@
               "respectPrefersColorScheme": true
             },
             "siteName": "CCResDoc compatibility probe",
-            "siteDescription": "zfb 8.3.0 + zudo-doc 15.0.3 node-free architecture probe",
+            "siteDescription": "zfb 9.2.0 + zudo-doc 17.0.2 node-free architecture probe",
             "logo": "auto",
             "headerBrand": false,
             "base": "/",
@@ -219,6 +223,7 @@
             "sidebarResizer": true,
             "sidebarToggle": true,
             "tocToggle": false,
+            "reserveTocSpace": true,
             "imageEnlarge": false,
             "dynamicPageTransition": true,
             "frontmatterPreview": false,
@@ -269,6 +274,7 @@
               "nav.assets": "Assets",
               "nav.previous": "Previous",
               "nav.next": "Next",
+              "nav.crossSection": "Move to another category, \"{label}\"",
               "nav.overview": "Overview",
               "toc.title": "On this page",
               "docs.browseAll": "Browse all documentation sections.",
@@ -279,7 +285,22 @@
               "search.unavailable": "Search unavailable",
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
+              "search.filter": "Filter by category",
+              "search.all": "All",
+              "search.docs": "Docs",
+              "search.components": "Components",
+              "search.assets": "Assets",
+              "search.changelog": "Changelog",
+              "search.agents": "Agents",
+              "search.navigate": "Navigate",
+              "search.open": "Open",
+              "search.close": "Close",
               "code.copy": "Copy code",
+              "article.copyLink": "Copy link",
+              "article.manualLink": "Copy link manually",
+              "article.more": "More page actions",
+              "article.history": "Page history",
+              "article.frontmatter": "Frontmatter",
               "copyMarkdown.label": "Copy Markdown",
               "copyMarkdown.copying": "Copying…",
               "copyMarkdown.copied": "Copied",
@@ -304,11 +325,19 @@
               "doc.viewSource": "View source on GitHub",
               "header.github": "GitHub repository",
               "appearance.title": "Appearance",
+              "appearance.close": "Close",
+              "appearance.scheme": "Color scheme",
+              "appearance.pack": "Theme pack",
+              "appearance.browse": "Browse all",
+              "appearance.browseLabel": "Browse all theme packs",
+              "appearance.previous": "Previous theme pack",
+              "appearance.next": "Next theme pack",
               "appearance.light": "Light",
               "appearance.dark": "Dark",
               "appearance.system": "System",
               "appearance.systemHelper": "Follows device · currently {mode}",
               "language.switcher.label": "Language",
+              "language.switcher.close": "Close",
               "doc.tags": "Tags",
               "doc.taggedWith": "Pages tagged with",
               "doc.allTags": "All Tags",
@@ -415,6 +444,7 @@
               "nav.assets": "アセット",
               "nav.previous": "前へ",
               "nav.next": "次へ",
+              "nav.crossSection": "別カテゴリ「{label}」へ移動",
               "nav.overview": "概要",
               "toc.title": "目次",
               "docs.browseAll": "すべてのドキュメントセクションを閲覧",
@@ -425,7 +455,22 @@
               "search.unavailable": "検索を利用できません",
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
+              "search.filter": "カテゴリで絞り込む",
+              "search.all": "すべて",
+              "search.docs": "文書",
+              "search.components": "コンポーネント",
+              "search.assets": "アセット",
+              "search.changelog": "変更履歴",
+              "search.agents": "AI 設定",
+              "search.navigate": "移動",
+              "search.open": "開く",
+              "search.close": "閉じる",
               "code.copy": "コードをコピー",
+              "article.copyLink": "リンクをコピー",
+              "article.manualLink": "リンクを手動でコピー",
+              "article.more": "その他のページ操作",
+              "article.history": "変更履歴",
+              "article.frontmatter": "フロントマター",
               "copyMarkdown.label": "Markdown をコピー",
               "copyMarkdown.copying": "コピー中…",
               "copyMarkdown.copied": "コピーしました",
@@ -450,11 +495,19 @@
               "doc.viewSource": "GitHub でソースを見る",
               "header.github": "GitHub リポジトリ",
               "appearance.title": "外観",
+              "appearance.close": "閉じる",
+              "appearance.scheme": "カラーモード",
+              "appearance.pack": "テーマパック",
+              "appearance.browse": "一覧を見る",
+              "appearance.browseLabel": "テーマパック一覧",
+              "appearance.previous": "前のテーマ",
+              "appearance.next": "次のテーマ",
               "appearance.light": "ライト",
               "appearance.dark": "ダーク",
               "appearance.system": "システム",
               "appearance.systemHelper": "デバイスの設定に従います · 現在は{mode}",
               "language.switcher.label": "言語",
+              "language.switcher.close": "閉じる",
               "doc.tags": "タグ",
               "doc.taggedWith": "タグ付きページ",
               "doc.allTags": "すべてのタグ",
@@ -562,6 +615,16 @@
               "search.unavailable": "Suche nicht verfügbar",
               "search.loadingIndex": "Suchindex wird geladen…",
               "search.noResults": "Keine Ergebnisse gefunden.",
+              "search.filter": "Nach Kategorie filtern",
+              "search.all": "Alle",
+              "search.docs": "Doku",
+              "search.components": "Komponenten",
+              "search.assets": "Assets",
+              "search.changelog": "Änderungen",
+              "search.agents": "Agenten",
+              "search.navigate": "Navigieren",
+              "search.open": "Öffnen",
+              "search.close": "Schließen",
               "code.copy": "Code kopieren",
               "code.copied": "Kopiert!",
               "code.wrapToggle": "Zeilenumbruch umschalten",
@@ -570,6 +633,7 @@
               "doc.viewSource": "Quellcode auf GitHub ansehen",
               "header.github": "GitHub-Repository",
               "language.switcher.label": "Sprache",
+              "language.switcher.close": "Schließen",
               "doc.tags": "Tags",
               "doc.taggedWith": "Seiten mit Tag",
               "doc.allTags": "Alle Tags",
@@ -837,6 +901,7 @@
               "nav.assets": "Assets",
               "nav.previous": "Previous",
               "nav.next": "Next",
+              "nav.crossSection": "Move to another category, \"{label}\"",
               "nav.overview": "Overview",
               "toc.title": "On this page",
               "docs.browseAll": "Browse all documentation sections.",
@@ -847,7 +912,22 @@
               "search.unavailable": "Search unavailable",
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
+              "search.filter": "Filter by category",
+              "search.all": "All",
+              "search.docs": "Docs",
+              "search.components": "Components",
+              "search.assets": "Assets",
+              "search.changelog": "Changelog",
+              "search.agents": "Agents",
+              "search.navigate": "Navigate",
+              "search.open": "Open",
+              "search.close": "Close",
               "code.copy": "Copy code",
+              "article.copyLink": "Copy link",
+              "article.manualLink": "Copy link manually",
+              "article.more": "More page actions",
+              "article.history": "Page history",
+              "article.frontmatter": "Frontmatter",
               "copyMarkdown.label": "Copy Markdown",
               "copyMarkdown.copying": "Copying…",
               "copyMarkdown.copied": "Copied",
@@ -872,11 +952,19 @@
               "doc.viewSource": "View source on GitHub",
               "header.github": "GitHub repository",
               "appearance.title": "Appearance",
+              "appearance.close": "Close",
+              "appearance.scheme": "Color scheme",
+              "appearance.pack": "Theme pack",
+              "appearance.browse": "Browse all",
+              "appearance.browseLabel": "Browse all theme packs",
+              "appearance.previous": "Previous theme pack",
+              "appearance.next": "Next theme pack",
               "appearance.light": "Light",
               "appearance.dark": "Dark",
               "appearance.system": "System",
               "appearance.systemHelper": "Follows device · currently {mode}",
               "language.switcher.label": "Language",
+              "language.switcher.close": "Close",
               "doc.tags": "Tags",
               "doc.taggedWith": "Pages tagged with",
               "doc.allTags": "All Tags",
@@ -983,6 +1071,7 @@
               "nav.assets": "アセット",
               "nav.previous": "前へ",
               "nav.next": "次へ",
+              "nav.crossSection": "別カテゴリ「{label}」へ移動",
               "nav.overview": "概要",
               "toc.title": "目次",
               "docs.browseAll": "すべてのドキュメントセクションを閲覧",
@@ -993,7 +1082,22 @@
               "search.unavailable": "検索を利用できません",
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
+              "search.filter": "カテゴリで絞り込む",
+              "search.all": "すべて",
+              "search.docs": "文書",
+              "search.components": "コンポーネント",
+              "search.assets": "アセット",
+              "search.changelog": "変更履歴",
+              "search.agents": "AI 設定",
+              "search.navigate": "移動",
+              "search.open": "開く",
+              "search.close": "閉じる",
               "code.copy": "コードをコピー",
+              "article.copyLink": "リンクをコピー",
+              "article.manualLink": "リンクを手動でコピー",
+              "article.more": "その他のページ操作",
+              "article.history": "変更履歴",
+              "article.frontmatter": "フロントマター",
               "copyMarkdown.label": "Markdown をコピー",
               "copyMarkdown.copying": "コピー中…",
               "copyMarkdown.copied": "コピーしました",
@@ -1018,11 +1122,19 @@
               "doc.viewSource": "GitHub でソースを見る",
               "header.github": "GitHub リポジトリ",
               "appearance.title": "外観",
+              "appearance.close": "閉じる",
+              "appearance.scheme": "カラーモード",
+              "appearance.pack": "テーマパック",
+              "appearance.browse": "一覧を見る",
+              "appearance.browseLabel": "テーマパック一覧",
+              "appearance.previous": "前のテーマ",
+              "appearance.next": "次のテーマ",
               "appearance.light": "ライト",
               "appearance.dark": "ダーク",
               "appearance.system": "システム",
               "appearance.systemHelper": "デバイスの設定に従います · 現在は{mode}",
               "language.switcher.label": "言語",
+              "language.switcher.close": "閉じる",
               "doc.tags": "タグ",
               "doc.taggedWith": "タグ付きページ",
               "doc.allTags": "すべてのタグ",
@@ -1130,6 +1242,16 @@
               "search.unavailable": "Suche nicht verfügbar",
               "search.loadingIndex": "Suchindex wird geladen…",
               "search.noResults": "Keine Ergebnisse gefunden.",
+              "search.filter": "Nach Kategorie filtern",
+              "search.all": "Alle",
+              "search.docs": "Doku",
+              "search.components": "Komponenten",
+              "search.assets": "Assets",
+              "search.changelog": "Änderungen",
+              "search.agents": "Agenten",
+              "search.navigate": "Navigieren",
+              "search.open": "Öffnen",
+              "search.close": "Schließen",
               "code.copy": "Code kopieren",
               "code.copied": "Kopiert!",
               "code.wrapToggle": "Zeilenumbruch umschalten",
@@ -1138,6 +1260,7 @@
               "doc.viewSource": "Quellcode auf GitHub ansehen",
               "header.github": "GitHub-Repository",
               "language.switcher.label": "Sprache",
+              "language.switcher.close": "Schließen",
               "doc.tags": "Tags",
               "doc.taggedWith": "Seiten mit Tag",
               "doc.allTags": "Alle Tags",
@@ -1194,18 +1317,6 @@
           "base": "/",
           "onBroken": "warn"
         }
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/zdtp-loader",
-        "options": {}
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/katex-loader",
-        "options": {}
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/diff-loader",
-        "options": {}
       }
     ],
     "markdown": {
@@ -1295,7 +1406,8 @@
             "tags": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
               }
             },
             "search_exclude": {
@@ -1326,6 +1438,9 @@
               "type": "boolean"
             },
             "hide_toc": {
+              "type": "boolean"
+            },
+            "reserve_toc_space": {
               "type": "boolean"
             },
             "wide": {
@@ -1433,6 +1548,7 @@
               "nav.assets": "Assets",
               "nav.previous": "Previous",
               "nav.next": "Next",
+              "nav.crossSection": "Move to another category, \"{label}\"",
               "nav.overview": "Overview",
               "toc.title": "On this page",
               "docs.browseAll": "Browse all documentation sections.",
@@ -1443,7 +1559,22 @@
               "search.unavailable": "Search unavailable",
               "search.loadingIndex": "Loading search index…",
               "search.noResults": "No results found.",
+              "search.filter": "Filter by category",
+              "search.all": "All",
+              "search.docs": "Docs",
+              "search.components": "Components",
+              "search.assets": "Assets",
+              "search.changelog": "Changelog",
+              "search.agents": "Agents",
+              "search.navigate": "Navigate",
+              "search.open": "Open",
+              "search.close": "Close",
               "code.copy": "Copy code",
+              "article.copyLink": "Copy link",
+              "article.manualLink": "Copy link manually",
+              "article.more": "More page actions",
+              "article.history": "Page history",
+              "article.frontmatter": "Frontmatter",
               "copyMarkdown.label": "Copy Markdown",
               "copyMarkdown.copying": "Copying…",
               "copyMarkdown.copied": "Copied",
@@ -1468,11 +1599,19 @@
               "doc.viewSource": "View source on GitHub",
               "header.github": "GitHub repository",
               "appearance.title": "Appearance",
+              "appearance.close": "Close",
+              "appearance.scheme": "Color scheme",
+              "appearance.pack": "Theme pack",
+              "appearance.browse": "Browse all",
+              "appearance.browseLabel": "Browse all theme packs",
+              "appearance.previous": "Previous theme pack",
+              "appearance.next": "Next theme pack",
               "appearance.light": "Light",
               "appearance.dark": "Dark",
               "appearance.system": "System",
               "appearance.systemHelper": "Follows device · currently {mode}",
               "language.switcher.label": "Language",
+              "language.switcher.close": "Close",
               "doc.tags": "Tags",
               "doc.taggedWith": "Pages tagged with",
               "doc.allTags": "All Tags",
@@ -1579,6 +1718,7 @@
               "nav.assets": "アセット",
               "nav.previous": "前へ",
               "nav.next": "次へ",
+              "nav.crossSection": "別カテゴリ「{label}」へ移動",
               "nav.overview": "概要",
               "toc.title": "目次",
               "docs.browseAll": "すべてのドキュメントセクションを閲覧",
@@ -1589,7 +1729,22 @@
               "search.unavailable": "検索を利用できません",
               "search.loadingIndex": "検索インデックスを読み込み中…",
               "search.noResults": "検索結果が見つかりませんでした。",
+              "search.filter": "カテゴリで絞り込む",
+              "search.all": "すべて",
+              "search.docs": "文書",
+              "search.components": "コンポーネント",
+              "search.assets": "アセット",
+              "search.changelog": "変更履歴",
+              "search.agents": "AI 設定",
+              "search.navigate": "移動",
+              "search.open": "開く",
+              "search.close": "閉じる",
               "code.copy": "コードをコピー",
+              "article.copyLink": "リンクをコピー",
+              "article.manualLink": "リンクを手動でコピー",
+              "article.more": "その他のページ操作",
+              "article.history": "変更履歴",
+              "article.frontmatter": "フロントマター",
               "copyMarkdown.label": "Markdown をコピー",
               "copyMarkdown.copying": "コピー中…",
               "copyMarkdown.copied": "コピーしました",
@@ -1614,11 +1769,19 @@
               "doc.viewSource": "GitHub でソースを見る",
               "header.github": "GitHub リポジトリ",
               "appearance.title": "外観",
+              "appearance.close": "閉じる",
+              "appearance.scheme": "カラーモード",
+              "appearance.pack": "テーマパック",
+              "appearance.browse": "一覧を見る",
+              "appearance.browseLabel": "テーマパック一覧",
+              "appearance.previous": "前のテーマ",
+              "appearance.next": "次のテーマ",
               "appearance.light": "ライト",
               "appearance.dark": "ダーク",
               "appearance.system": "システム",
               "appearance.systemHelper": "デバイスの設定に従います · 現在は{mode}",
               "language.switcher.label": "言語",
+              "language.switcher.close": "閉じる",
               "doc.tags": "タグ",
               "doc.taggedWith": "タグ付きページ",
               "doc.allTags": "すべてのタグ",
@@ -1726,6 +1889,16 @@
               "search.unavailable": "Suche nicht verfügbar",
               "search.loadingIndex": "Suchindex wird geladen…",
               "search.noResults": "Keine Ergebnisse gefunden.",
+              "search.filter": "Nach Kategorie filtern",
+              "search.all": "Alle",
+              "search.docs": "Doku",
+              "search.components": "Komponenten",
+              "search.assets": "Assets",
+              "search.changelog": "Änderungen",
+              "search.agents": "Agenten",
+              "search.navigate": "Navigieren",
+              "search.open": "Öffnen",
+              "search.close": "Schließen",
               "code.copy": "Code kopieren",
               "code.copied": "Kopiert!",
               "code.wrapToggle": "Zeilenumbruch umschalten",
@@ -1734,6 +1907,7 @@
               "doc.viewSource": "Quellcode auf GitHub ansehen",
               "header.github": "GitHub-Repository",
               "language.switcher.label": "Sprache",
+              "language.switcher.close": "Schließen",
               "doc.tags": "Tags",
               "doc.taggedWith": "Seiten mit Tag",
               "doc.allTags": "Alle Tags",
@@ -1790,18 +1964,6 @@
           "base": "/",
           "onBroken": "warn"
         }
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/zdtp-loader",
-        "options": {}
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/katex-loader",
-        "options": {}
-      },
-      {
-        "name": "@takazudo/zudo-doc/plugins/diff-loader",
-        "options": {}
       }
     ],
     "markdown": {
@@ -1891,7 +2053,8 @@
             "tags": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
               }
             },
             "search_exclude": {
@@ -1922,6 +2085,9 @@
               "type": "boolean"
             },
             "hide_toc": {
+              "type": "boolean"
+            },
+            "reserve_toc_space": {
               "type": "boolean"
             },
             "wide": {
@@ -2085,7 +2251,8 @@
             "tags": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
               }
             },
             "search_exclude": {
@@ -2116,6 +2283,9 @@
               "type": "boolean"
             },
             "hide_toc": {
+              "type": "boolean"
+            },
+            "reserve_toc_space": {
               "type": "boolean"
             },
             "wide": {
