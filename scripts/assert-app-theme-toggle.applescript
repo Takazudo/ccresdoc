@@ -1,8 +1,8 @@
 -- Accessibility smoke used by scripts/test-launch.sh --controls.
--- zudo-doc's ThemeToggle is an appearance menu: a popup button labelled
--- "Appearance: <mode>" that opens an "Appearance" menu of Light/Dark/System.
--- The smoke opens it, picks a different mode, requires the trigger label to
--- change, then restores the observed mode.  It is an interaction assertion,
+-- zudo-doc's ThemeToggle is a popup button labelled "Appearance: <mode>" that
+-- opens a modal "Appearance" dialog with Light/Dark/System scheme radios.
+-- The smoke opens it, picks a different mode, closes the dialog, requires the
+-- trigger label to change, then restores the observed mode.  It is an interaction assertion,
 -- not a network or livereload wait: the caller invokes it only after /docs/
 -- is ready.
 
@@ -49,13 +49,13 @@ on run argv
         set otherMode to "Dark"
       end if
 
-      my choose_mode(toggleSlot, otherMode)
+      set toggleSlot to my choose_mode(front window, toggleSlot, otherMode)
       set afterLabel to my wait_for_label(toggleSlot, "Appearance: " & otherMode)
       if afterLabel is not ("Appearance: " & otherMode) then error "ThemeToggle did not change from " & beforeLabel & " to " & otherMode & " (saw " & afterLabel & ")"
 
       -- Put the control back in the state this smoke observed on entry so the
       -- interaction assertion does not leave the selected mode flipped.
-      my choose_mode(toggleSlot, beforeMode)
+      set toggleSlot to my choose_mode(front window, toggleSlot, beforeMode)
       set restoredLabel to my wait_for_label(toggleSlot, beforeLabel)
       if restoredLabel is not beforeLabel then error "ThemeToggle did not restore " & beforeLabel & " (saw " & restoredLabel & ")"
       return "ThemeToggle interactive: " & beforeLabel & " -> " & afterLabel & " -> " & restoredLabel & " (restored)"
@@ -129,29 +129,61 @@ on mode_of(label)
   return text 13 thru -1 of label
 end mode_of
 
-on choose_mode(toggleSlot, modeName)
+-- An open modal dialog makes the rest of the page inert, so WebKit exposes
+-- only the dialog under the web area and the trigger's slot goes away until
+-- it closes. Choosing a scheme leaves the dialog open; this closes it and
+-- returns the slot once the page is exposed again.
+on choose_mode(windowElement, toggleSlot, modeName)
   tell application "System Events"
     click (my trigger_of(toggleSlot))
+    set dialogElement to missing value
+    set chosen to false
     repeat with attempt from 1 to 50
       try
-        repeat with child in (UI elements of toggleSlot)
-          set child to contents of child
-          if (my attr(child, "role")) is "AXMenu" then
-            repeat with item_ in (UI elements of child)
-              set item_ to contents of item_
-              if (my attr(item_, "role")) is "AXMenuItem" and (my attr(item_, "title")) is modeName then
-                click item_
-                return
-              end if
-            end repeat
+        set dialogElement to my find_dialog(windowElement)
+        if dialogElement is not missing value then
+          set choice to my find_child(my find_child(dialogElement, "AXRadioGroup", "Color scheme"), "AXRadioButton", modeName)
+          if choice is not missing value then
+            click choice
+            set chosen to true
+            exit repeat
           end if
-        end repeat
+        end if
       end try
       delay 0.1
     end repeat
+    if not chosen then error "Appearance dialog did not expose a " & modeName & " radio"
+    set closeButton to my find_child(dialogElement, "AXButton", "Close")
+    if closeButton is missing value then error "Appearance dialog did not expose its Close button"
+    click closeButton
   end tell
-  error "Appearance menu did not expose a " & modeName & " item"
+  repeat with attempt from 1 to 50
+    set reopened to missing value
+    try
+      set reopened to my find_toggle_slot(windowElement)
+    end try
+    if reopened is not missing value then return reopened
+    delay 0.1
+  end repeat
+  error "Appearance dialog did not close after choosing " & modeName
 end choose_mode
+
+on find_dialog(windowElement)
+  set webArea to my find_web_area(windowElement)
+  if webArea is missing value then return missing value
+  return my find_child(webArea, "AXGroup", "Appearance")
+end find_dialog
+
+on find_child(parentElement, roleName, titleText)
+  if parentElement is missing value then return missing value
+  tell application "System Events"
+    repeat with child in (UI elements of parentElement)
+      set child to contents of child
+      if (my attr(child, "role")) is roleName and (my attr(child, "title")) is titleText then return child
+    end repeat
+  end tell
+  return missing value
+end find_child
 
 on wait_for_label(toggleSlot, expected)
   set seen to ""

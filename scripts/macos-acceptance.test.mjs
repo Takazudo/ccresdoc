@@ -271,7 +271,7 @@ test("Accessibility scripts look up the probe-owned process with an explicit ele
   }
 });
 
-test("Accessibility scripts match the shipped find-bar and appearance-menu labels", () => {
+test("Accessibility scripts match the shipped find-bar and appearance-dialog labels", () => {
   const search = readFileSync(resolve(root, "scripts/assert-app-search.applescript"), "utf8");
   const findBar = readFileSync(resolve(root, "app/src/browser-chrome/find-in-page/find-bar.js"), "utf8");
   const labels = [...findBar.matchAll(/"aria-label": "([^"]+)"/g)].map((match) => match[1].toLowerCase());
@@ -281,6 +281,8 @@ test("Accessibility scripts match the shipped find-bar and appearance-menu label
   }
   const theme = readFileSync(resolve(root, "scripts/assert-app-theme-toggle.applescript"), "utf8");
   assert.match(theme, /starts with "Appearance: "/);
-  assert.match(theme, /"AXMenuItem"/);
+  assert.match(theme, /"AXRadioGroup", "Color scheme"/);
+  assert.match(theme, /"AXRadioButton", modeName/);
+  assert.match(theme, /"AXButton", "Close"/);
   assert.match(theme, /enabled of \(my trigger_of\(toggleSlot\)\)/);
 });
