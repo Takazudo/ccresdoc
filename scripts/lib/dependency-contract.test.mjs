@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkInstalled, checkScope, checkScopesAgree, parseWorkspace } from "./dependency-contract.mjs";
-import { ZFB_VERSION, ZUDO_DOC_PATCH } from "./toolchain-contract.mjs";
+import { ZFB_VERSION, ZUDO_DOC_VERSION } from "./toolchain-contract.mjs";
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const load = (dir) => {
@@ -19,14 +19,13 @@ const load = (dir) => {
 };
 const app = load("app");
 const probe = load("compatibility/node-free-latest");
-const patchBytes = readFileSync(join(app.root, ZUDO_DOC_PATCH.path));
 
 function appInputs(overrides = {}) {
   return {
     packageJson: structuredClone(app.packageJson),
     lockfile: app.lockfile,
     workspace: app.workspace,
-    readPatch: (path) => (path === ZUDO_DOC_PATCH.path ? patchBytes : null),
+    readPatch: () => null,
     ...overrides,
   };
 }
@@ -78,23 +77,16 @@ test("a reintroduced Preact or Tailwind dependency fails", () => {
   expectError(errors, /forbidden dependencies entry: preact/);
 });
 
-test("a changed patch file fails its hash", () => {
-  const readPatch = () => Buffer.concat([patchBytes, Buffer.from("\n")]);
-  expectError(checkScope("app", appInputs({ readPatch })), /sha256/);
+test("a reintroduced consumer patch fails in either scope", () => {
+  const patched = `${app.workspace}\npatchedDependencies:\n  '@takazudo/zudo-doc@${ZUDO_DOC_VERSION}': patches/zudo-doc.patch\n`;
+  expectError(checkScope("app", appInputs({ workspace: patched })), /workspace patchedDependencies/);
+  expectError(checkScope("probe", { ...probe, workspace: patched, readPatch: () => null }), /workspace patchedDependencies/);
 });
 
-test("a missing patch file fails", () => {
-  expectError(checkScope("app", appInputs({ readPatch: () => null })), /patch is missing/);
-});
-
-test("an unregistered or extra patch fails", () => {
-  const unregistered = app.workspace.replace(/^patchedDependencies:\n(?:  .*\n?)+/m, "");
-  expectError(checkScope("app", appInputs({ workspace: unregistered })), /workspace patchedDependencies/);
-  const extra = app.workspace.replace(
-    "patchedDependencies:\n",
-    `patchedDependencies:\n  '@takazudo/zfb-runtime@${ZFB_VERSION}': patches/runtime.patch\n`,
-  );
-  expectError(checkScope("app", appInputs({ workspace: extra })), /workspace patchedDependencies/);
+test("a lockfile that records a patch fails", () => {
+  const lockfile = app.lockfile.replace(/\nsettings:/, `\npatchedDependencies:\n  '@takazudo/zudo-doc@${ZUDO_DOC_VERSION}': ${"0".repeat(64)}\n\nsettings:`);
+  assert.notEqual(lockfile, app.lockfile);
+  expectError(checkScope("app", appInputs({ lockfile })), /lockfile must not record patchedDependencies/);
 });
 
 test("a widened release-age exclusion list fails", () => {
@@ -104,10 +96,6 @@ test("a widened release-age exclusion list fails", () => {
   );
   assert.deepEqual(parseWorkspace(workspace).exclude.length, 11);
   expectError(checkScope("app", appInputs({ workspace })), /minimumReleaseAgeExclude/);
-});
-
-test("a patched probe fails because the probe is an unpatched upstream consumer", () => {
-  expectError(checkScope("probe", { ...probe, workspace: app.workspace, readPatch: () => null }), /workspace patchedDependencies/);
 });
 
 test("app and probe disagreement fails the cross-scope check", () => {
@@ -158,10 +146,4 @@ test("a widened or removed allowBuilds decision fails", () => {
   expectError(checkScope("app", appInputs({ workspace: extra })), /workspace allowBuilds/);
   const removed = app.workspace.replace(/^allowBuilds:\n(?:  .*\n?)+/m, "");
   expectError(checkScope("app", appInputs({ workspace: removed })), /workspace allowBuilds/);
-});
-
-test("a drifted lockfile patch hash fails", () => {
-  const lockfile = app.lockfile.replace(`: ${ZUDO_DOC_PATCH.hash}`, `: ${"0".repeat(64)}`);
-  assert.notEqual(lockfile, app.lockfile);
-  expectError(checkScope("app", appInputs({ lockfile })), /lockfile patchedDependencies entry drifted/);
 });

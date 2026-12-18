@@ -63,24 +63,21 @@ runs this command in its own ten-minute step, which must launch Chromium and
 pass. `pnpm b4push` runs the same browser step as its tenth step and fails it
 when Chromium is not installed locally. The harness preflight also checks the
 runtime source allowlist boundary, narrow Tauri capabilities, command catalog,
-Playwright/lockfile pin, and the exact controlled Find/Search patch digest.
+Playwright/lockfile pin, and the absence of any consumer zudo-doc patch.
 
 This Linux/Chromium confirmation proves rendered page dispatch and geometry,
-managed history boundaries/branches, real patched Find and Search behavior,
+managed history boundaries/branches, real app-owned Find and upstream Search behavior,
 More/menu focus, responsive targets, and ordinary-browser degradation. It does
 not prove native macOS menu accelerator delivery, WebView behavior, or visual
 parity of a packaged `.app`; those remain the macOS arm64 acceptance checklist.
 
-## Find/Search patch boundary
+## Find/Search boundary
 
-The controlled package patch is retained only while the published zudo-doc
-package lacks controlled Find open/close, controlled Search open/refresh,
-host opt-outs for both built-in shortcuts, equivalent visible-content walker
-filtering and cleanup, and the Find icon-control/complete-chrome offset hooks.
-The exact hash and removal procedure are recorded in
-[`zudo-doc-find-search-patch.md`](zudo-doc-find-search-patch.md). Do not remove
-the patch by changing only the browser harness or by switching to package
-internals.
+Find is app-owned (`app/src/browser-chrome/find-in-page/`), and Search uses the
+controlled command API published in zudo-doc 17. The package is consumed
+unpatched; the contract is recorded in
+[`zudo-doc-find-search-patch.md`](zudo-doc-find-search-patch.md). Do not reach
+into package internals from the browser harness.
 
 The macOS host acceptance items and their honest run/pending marker are listed
 in [`macos-browser-navigation.md`](macos-browser-navigation.md).

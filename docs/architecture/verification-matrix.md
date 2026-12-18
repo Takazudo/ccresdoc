@@ -1,6 +1,6 @@
 # CCResDoc architecture and verification contract
 
-CCResDoc uses the published zfb 8.3.0 family and `@takazudo/zudo-doc` 15.0.3.
+CCResDoc uses the published zfb 9.2.0 family and `@takazudo/zudo-doc` 17.0.2.
 The main WebView serves documentation for the active source catalog.
 
 ## Landing and readiness

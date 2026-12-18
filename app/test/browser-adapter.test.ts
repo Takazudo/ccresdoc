@@ -102,7 +102,7 @@ describe("CCResDoc browser adapter", () => {
     callbacks.get("ccresdoc://browser-command")?.({ payload: envelope });
     await flush();
     expect(command).toHaveBeenCalledOnce();
-    expect((command.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ action: "open", refresh: true });
+    expect((command.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ type: "open", refresh: true });
     callbacks.get("ccresdoc://browser-command")?.({ payload: {
       commandId: "find-in-page", origin: "native_menu", invocationId: 6,
       runtimeGeneration: 42, hostHandled: false,

@@ -175,3 +175,12 @@ snapshots:
       '@pnpm/exe.win32-x64': 12.26.0
 
 ---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}

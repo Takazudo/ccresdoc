@@ -170,16 +170,19 @@ describe("published zudo-doc navigation contracts", () => {
     expect(remounted.host.querySelector('button[aria-label="Collapse Guides"]')?.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("installs and removes one soft-navigation listener per sidebar mount", async () => {
+  it("removes every soft-navigation listener a sidebar mount installs", async () => {
     const add = vi.spyOn(document, "addEventListener");
     const remove = vi.spyOn(document, "removeEventListener");
     const sidebar = await hydrateIsland(SidebarTree, { nodes, currentSlug: "welcome" });
     const root = sidebar.host;
 
     expect(root.isConnected).toBe(true);
-    expect(add.mock.calls.filter(([type]) => type === AFTER_NAVIGATE_EVENT)).toHaveLength(1);
+    const added = add.mock.calls.filter(([type]) => type === AFTER_NAVIGATE_EVENT).map(([, listener]) => listener);
+    expect(added.length).toBeGreaterThan(0);
     sidebar.dispose();
-    expect(remove.mock.calls.filter(([type]) => type === AFTER_NAVIGATE_EVENT)).toHaveLength(1);
+    const removed = remove.mock.calls.filter(([type]) => type === AFTER_NAVIGATE_EVENT).map(([, listener]) => listener);
+    expect(removed).toHaveLength(added.length);
+    expect(new Set(removed)).toEqual(new Set(added));
   });
 });
 
@@ -214,16 +217,16 @@ describe("published mobile, desktop, theme, and tree presentation islands", () =
     expect(document.documentElement.hasAttribute("data-sidebar-hidden")).toBe(true);
   });
 
-  it("switches and persists the package theme through its appearance menu", async () => {
+  it("switches and persists the package theme through its appearance dialog", async () => {
     localStorage.removeItem("zudo-doc-theme");
     document.documentElement.setAttribute("data-theme", "dark");
     const root = (await hydrateIsland(ThemeToggle, { defaultMode: "dark" as const, pendingUntilHydrated: false })).host;
     const trigger = root.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="menu"]',
+      'button[aria-haspopup="dialog"]',
     )!;
     expect(trigger.getAttribute("aria-label")).toMatch(/^Appearance:/);
     await click(trigger);
-    const light = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+    const light = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
       .find((item) => item.textContent?.includes("Light"));
     expect(light).toBeTruthy();
     await click(light!);
