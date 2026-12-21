@@ -39,6 +39,7 @@ describe("CCResDoc theme-pack host integration", () => {
       imageEnlarge: true,
       tocToggle: true,
       noindex: true,
+      siteUrl: "http://localhost:4892",
       sidebarResizer: true,
       sidebarToggle: true,
       dynamicPageTransition: true,
@@ -49,12 +50,15 @@ describe("CCResDoc theme-pack host integration", () => {
       docHistory: false,
       math: false,
       headerNav: [],
+      favicon: {
+        svg: "/favicon.svg",
+      },
       metaTags: {
         description: false,
         keywords: false,
-        ogImage: false,
-        ogSiteName: false,
-        twitterCard: false,
+        ogImage: "/img/social-card.png",
+        ogSiteName: true,
+        twitterCard: "summary_large_image",
       },
     });
     expect(settings.headerRightItems).toEqual([

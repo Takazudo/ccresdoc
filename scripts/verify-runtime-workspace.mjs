@@ -12,6 +12,7 @@ import {
 } from "./lib/toolchain-contract.mjs";
 import {
   RUNTIME_APP_FILES,
+  RUNTIME_PUBLIC_FILES,
   assertAllowlistedInventory,
   assertRuntimeWorkspacePrivacy,
 } from "./runtime-workspace-files.mjs";
@@ -47,6 +48,11 @@ assert.deepEqual(
   "runtime source inventory must match the checked-in allowlist",
 );
 assert.deepEqual(manifest.admittedAppFiles.dist, [], "runtime dist must remain omitted from the package");
+assert.deepEqual(
+  manifest.admittedAppFiles.public,
+  RUNTIME_PUBLIC_FILES.map((path) => `public/${path}`),
+  "runtime public brand inventory must match the checked-in allowlist",
+);
 assert(manifest.admittedAppFiles.theme.length > 0, "runtime theme catalog/assets must be admitted explicitly");
 
 for (const entry of ["package.json", "pnpm-lock.yaml", "zfb.config.ts", "pages", "src", "node_modules"]) {

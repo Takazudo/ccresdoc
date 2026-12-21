@@ -49,6 +49,14 @@ export const RUNTIME_APP_FILES = Object.freeze([
   "src/styles/global.css",
 ]);
 
+// Release-owned public brand files served by zfb. Generated theme packs and
+// search indexes stay outside this list and are admitted by their own copy
+// paths. Brand sources under `brand/` are build-time only and never staged.
+export const RUNTIME_PUBLIC_FILES = Object.freeze([
+  "favicon.svg",
+  "img/social-card.png",
+]);
+
 // zfb's built output has content-addressed assets, so the allowlist for `dist`
 // is structural: static assets and theme files are allowed, while only the
 // coordinator-owned landing/error routes may be copied. Every generated
@@ -142,6 +150,16 @@ export function copyRuntimeApp(sourceRoot, destinationRoot, { includeDist = fals
   // structural route allowlist to prove generated pages cannot be admitted.
   const copiedDistFiles = includeDist ? copyDist(sourceRoot, destinationRoot) : [];
   return { copiedSourceFiles, copiedDistFiles };
+}
+
+/** Copy the committed public favicon and social-card assets. */
+export function copyRuntimePublicFiles(sourceRoot, destinationRoot) {
+  const copied = [];
+  for (const relativePath of RUNTIME_PUBLIC_FILES) {
+    copyFile(join(sourceRoot, "public"), join(destinationRoot, "public"), relativePath);
+    copied.push(relativePath);
+  }
+  return copied;
 }
 
 /** Copy the generated public theme catalog/assets, and no other public files. */
@@ -257,8 +275,16 @@ export function assertAllowlistedInventory(root) {
   const publicFiles = walkFiles(join(root, "public"));
   for (const relativePath of publicFiles) {
     assert(
-      relativePath === "theme-packs/index.json" || relativePath.startsWith("theme-packs/"),
+      relativePath === "theme-packs/index.json"
+        || relativePath.startsWith("theme-packs/")
+        || RUNTIME_PUBLIC_FILES.includes(relativePath),
       `unexpected public input in runtime workspace: ${relativePath}`,
+    );
+  }
+  for (const relativePath of RUNTIME_PUBLIC_FILES) {
+    assert(
+      publicFiles.includes(relativePath),
+      `allowlisted public brand file missing: ${relativePath}`,
     );
   }
 }

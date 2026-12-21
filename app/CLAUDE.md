@@ -102,6 +102,11 @@ app/
       _route-context.ts   — serializable host payload (settings, theme packs)
       _chrome.tsx         — loadPage = createChromeLoader(payload, host bindings)
       _settings-button.tsx — the docs Settings gear island
+  brand/
+    source/               — approved social-card SVG and optional PNG renderer
+  public/
+    favicon.svg           — light/dark adaptive document mark
+    img/social-card.png   — 1200×630 opaque OGP image
   src/
     config/
       settings.ts         — shared typed settings for config and host routes

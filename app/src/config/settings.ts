@@ -37,13 +37,20 @@ export const settings = {
   noindex: true,
   editUrl: false as string | false,
   githubUrl: false as string | false,
-  siteUrl: "",
+  // zudo-doc emits og:image only as an absolute URL, which requires siteUrl.
+  // 4892 is the authored default loopback port for this documentation surface.
+  siteUrl: "http://localhost:4892",
+  // Only the SVG favicon is committed; omit ico/png slots so zudo-doc does
+  // not emit the default four-file links for files this app does not ship.
+  favicon: {
+    svg: "/favicon.svg",
+  },
   metaTags: {
     description: false,
     keywords: false,
-    ogImage: false,
-    ogSiteName: false,
-    twitterCard: false,
+    ogImage: "/img/social-card.png",
+    ogSiteName: true,
+    twitterCard: "summary_large_image",
   },
   cjkFriendly: true,
   // Default dark, with light/dark toggle

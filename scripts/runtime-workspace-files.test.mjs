@@ -12,10 +12,12 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import {
   RUNTIME_APP_FILES,
+  RUNTIME_PUBLIC_FILES,
   assertAllowlistedInventory,
   assertRuntimeRenderedPrivacy,
   assertRuntimeWorkspacePrivacy,
   copyRuntimeApp,
+  copyRuntimePublicFiles,
 } from "./runtime-workspace-files.mjs";
 
 const roots = [];
@@ -34,7 +36,18 @@ function fixture() {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, relativePath === "zfb.config.ts" ? "export default { plugins: [] };\n" : `${relativePath}\n`);
   }
+  for (const relativePath of RUNTIME_PUBLIC_FILES) {
+    const path = join(source, "public", relativePath);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${relativePath}\n`);
+  }
   return { source, destination };
+}
+
+function copyReleaseOwnedApp(source, destination) {
+  const inventory = copyRuntimeApp(source, destination);
+  copyRuntimePublicFiles(source, destination);
+  return inventory;
 }
 
 test("runtime source copy admits only the manager article and release-owned files", () => {
@@ -44,7 +57,7 @@ test("runtime source copy admits only the manager article and release-owned file
   mkdirSync(join(source, "src/content/docs/.ccresdoc-resource-transitions"), { recursive: true });
   writeFileSync(join(source, "src/content/docs/.ccresdoc-resource-transitions/state.json"), "private\n");
 
-  const inventory = copyRuntimeApp(source, destination);
+  const inventory = copyReleaseOwnedApp(source, destination);
   assert.equal(inventory.copiedDistFiles.length, 0);
   assertAllowlistedInventory(destination);
   assert.equal(readFileSync(join(destination, "src/content/docs/ccresdoc/document-sources.mdx"), "utf8"), "src/content/docs/ccresdoc/document-sources.mdx\n");
@@ -62,6 +75,7 @@ test("dist route allowlist rejects generated detail routes", () => {
   writeFileSync(join(source, "dist/docs/ccresdoc/document-sources/index.html"), "generic manager article\n");
   mkdirSync(join(source, "dist/assets"), { recursive: true });
   writeFileSync(join(source, "dist/assets/app.js"), "generic package asset\n");
+  copyRuntimePublicFiles(source, destination);
   const inventory = copyRuntimeApp(source, destination, { includeDist: true });
   assert.deepEqual(inventory.copiedDistFiles, ["assets/app.js", "docs/ccresdoc/document-sources/index.html"]);
   assert.equal(readFileSync(join(destination, "dist/docs/ccresdoc/document-sources/index.html"), "utf8"), "generic manager article\n");
