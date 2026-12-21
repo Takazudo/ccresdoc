@@ -74,7 +74,8 @@ Rust.)
 The build hook runs `scripts/stage-runtime-workspace.mjs`. Tauri stages its
 output at `Contents/Resources/runtime-workspace/app/`. The generated tree is
 lockfile-faithful and contains an explicit allowlist of app routes, config,
-the app-owned source-management article, theme assets, plus the
+the app-owned source-management article, the committed favicon and
+social-card assets, theme assets, plus the
 dependency closure reached by native `zfb dev`. It omits build `dist` and every
 generated detail/status namespace; the runtime sidecar rebuilds `dist` from
 the clean source tree. It also excludes test/build tools, `.bin` wrappers,
@@ -159,7 +160,7 @@ debounced watcher. Codex rules accept instructions, config, agents, hooks,
 rules and skills, with a narrow exception for direct skill symlinks.
 
 Packaging privacy is structural: `scripts/stage-runtime-workspace.mjs` copies
-only release-owned source files and generated theme assets, does not copy
+only release-owned source files, the committed favicon and social-card assets, and generated theme assets, does not copy
 `dist`, and rejects `claude-*`/`codex-*` detail/status or `.ccresdoc-*`
 transition paths. It audits staged text for synthetic fixture sentinels and
 checkout paths. `scripts/verify-runtime-workspace.mjs`,

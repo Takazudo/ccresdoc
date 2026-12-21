@@ -24,6 +24,7 @@ import {
   assertRuntimeWorkspacePrivacy,
   copyGeneratedThemePacks,
   copyRuntimeApp,
+  copyRuntimePublicFiles,
 } from "./runtime-workspace-files.mjs";
 import { ZUDO_DOC_RUNTIME_DEPENDENCIES } from "./lib/toolchain-contract.mjs";
 import {
@@ -106,6 +107,7 @@ rmSync(stageRoot, { recursive: true, force: true });
 mkdirSync(stageApp, { recursive: true });
 
 const copiedApp = copyRuntimeApp(appRoot, stageApp);
+const copiedPublicFiles = copyRuntimePublicFiles(appRoot, stageApp);
 const copiedThemeFiles = copyGeneratedThemePacks(
   appRoot,
   join(stageApp, "public", "theme-packs"),
@@ -201,6 +203,7 @@ const manifest = {
   admittedAppFiles: {
     source: copiedApp.copiedSourceFiles,
     dist: copiedApp.copiedDistFiles,
+    public: copiedPublicFiles.map((path) => `public/${path}`),
     theme: copiedThemeFiles.map((path) => `public/theme-packs/${path}`),
   },
   privacy: {

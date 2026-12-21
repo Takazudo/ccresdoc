@@ -44,7 +44,7 @@ commands and explicit host-only gaps are in
   packaged WebView launch.
 
 The runtime package is privacy-scoped. Staging copies an explicit app
-allowlist and generated theme assets, omits `dist`, rejects generated
+allowlist, the committed favicon and social-card assets, and generated theme assets, omits `dist`, rejects generated
 `claude-*`/`codex-*` detail/status and `.ccresdoc-*` transition namespaces, and
 audits staged text for synthetic fixture sentinels and checkout paths. The
 manifest records admitted files, package exclusions, digest/token, and audit
