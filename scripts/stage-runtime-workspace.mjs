@@ -37,13 +37,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appRoot = join(repoRoot, "app");
 const stageRoot = join(repoRoot, "src-tauri", "runtime-workspace");
 const stageApp = join(stageRoot, "app");
-const packageFactsPath = join(
-  repoRoot,
-  "compatibility",
-  "node-free-latest",
-  "evidence",
-  "package-facts.json",
-);
+const packageFactsPath = join(repoRoot, "scripts", "lib", "package-facts.json");
 
 const platformPackages = {
   "darwin-arm64": { package: "@takazudo/zfb-darwin-arm64", factKey: "darwin-arm64" },

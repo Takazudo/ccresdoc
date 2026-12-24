@@ -210,21 +210,6 @@ export function checkScope(scopeKey, { packageJson, lockfile: lockfileText, work
   return errors;
 }
 
-/** Both scopes must declare the same runtime tuple and carriers. */
-export function checkScopesAgree(appPackageJson, probePackageJson) {
-  const errors = [];
-  for (const section of ["dependencies", "optionalDependencies"]) {
-    const app = JSON.stringify(appPackageJson[section] ?? {}, Object.keys(appPackageJson[section] ?? {}).sort());
-    const probe = JSON.stringify(probePackageJson[section] ?? {}, Object.keys(probePackageJson[section] ?? {}).sort());
-    if (app !== probe) errors.push(`app and probe ${section} disagree: ${app} vs ${probe}`);
-  }
-  for (const field of ["packageManager"]) {
-    if (appPackageJson[field] !== probePackageJson[field]) errors.push(`app and probe ${field} disagree`);
-  }
-  if (appPackageJson.engines?.node !== probePackageJson.engines?.node) errors.push("app and probe engines.node disagree");
-  return errors;
-}
-
 /** Installed-tree check: versions, the host's native carrier, and the upstream Search/ZDTP surface. */
 export function checkInstalled(scopeKey, root, { platform = process.platform, arch = process.arch } = {}) {
   const scope = SCOPES[scopeKey];

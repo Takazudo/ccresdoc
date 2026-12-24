@@ -16,7 +16,7 @@ WKWebView → /docs/ and /docs/ccresdoc/document-sources/
 
 The app-owned source manager is a normal zudo-doc article. Settings remains a separate native window for appearance, shortcuts, server options, diagnostics and protected-config recovery. Its Resources section links to the article. Sources hold stable IDs, labels, enabled state, paths, unique mounts and independent rule snapshots. Presets contain reusable rules only. Changes are saved with revision checks, then applied to the runtime; generation and search publication use the same private ownership manifest. Disabled or removed sources retain their original files and lose only app-owned routes and search entries.
 
-The app and compatibility fixture have independent frozen lockfiles. The `@takazudo/zfb*` family is pinned to `9.2.0` and `@takazudo/zudo-doc` to `17.0.2`; both are consumed unpatched, and the app owns its native Find implementation. The native runtime uses no Node host or package-owned routes. A staged, digest-checked writable workspace admits only release-owned routes and assets, not generated documents or source paths. The preferred port defaults to 4892; a free loopback fallback may be selected when occupied. The host waits for the app-owned manager and every enabled source to become semantically ready before showing the document WebView. First-launch content failures retain the manager route and Settings recovery.
+The app has its own frozen lockfile. The `@takazudo/zfb*` family is pinned to `9.2.0` and `@takazudo/zudo-doc` to `17.0.2`; both are consumed unpatched, and the app owns its native Find implementation. The native runtime uses no Node host or package-owned routes. A staged, digest-checked writable workspace admits only release-owned routes and assets, not generated documents or source paths. The preferred port defaults to 4892; a free loopback fallback may be selected when occupied. The host waits for the app-owned manager and every enabled source to become semantically ready before showing the document WebView. First-launch content failures retain the manager route and Settings recovery.
 
 ## Open in an ordinary browser
 
@@ -113,8 +113,8 @@ End users need nothing beyond the `.app` bundle. To develop or build from source
 - **pnpm** — used once at build time to install `app/node_modules` (incl. native `zfb` binary)
 
 Setup/build tooling requires Node `>=26.15.0` (CI runs 26.15.0) and
-pnpm `12.26.0` (the exact `packageManager` pinned in the root, `app/`, and
-compatibility-fixture manifests and in `scripts/lib/toolchain-contract.mjs`).
+pnpm `12.26.0` (the exact `packageManager` pinned in the root and `app/`
+manifests and in `scripts/lib/toolchain-contract.mjs`).
 The Node floor follows `@takazudo/zudo-doc` 17's `engines`; the pnpm pins
 match zudo-front-builder's toolchain.
 
@@ -252,7 +252,7 @@ Runs all reliable cross-platform checks locally: frozen dependency install and
 validation, strict TypeScript, `zfb check`, Vitest, the Settings Node tests,
 native zfb build, cargo fmt,
 clippy/tests for the pure-Rust generator, the pruned node-free runtime lifecycle,
-the independent compatibility fixture, and actual-key Chromium browser
+admitted package facts, and actual-key Chromium browser
 navigation. Install the browser once with
 `pnpm --dir app exec playwright install chromium`. b4push excludes the
 `ccresdoc` Tauri crate from clippy/test on every host, mirroring Linux CI where

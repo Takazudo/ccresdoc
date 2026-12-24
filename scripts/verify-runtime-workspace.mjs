@@ -25,13 +25,7 @@ import {
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const stageRoot = join(repoRoot, "src-tauri", "runtime-workspace");
 const stageApp = join(stageRoot, "app");
-const packageFacts = JSON.parse(readFileSync(join(
-  repoRoot,
-  "compatibility",
-  "node-free-latest",
-  "evidence",
-  "package-facts.json",
-), "utf8"));
+const packageFacts = JSON.parse(readFileSync(join(repoRoot, "scripts", "lib", "package-facts.json"), "utf8"));
 const manifest = JSON.parse(readFileSync(join(stageRoot, "runtime-manifest.json"), "utf8"));
 const names = new Set(manifest.packages.map(({ name }) => name));
 const expectedPlatformPackages = {

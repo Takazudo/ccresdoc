@@ -1,4 +1,4 @@
-// Audited published-toolchain tuple for the app and the compatibility probe.
+// Audited published-toolchain tuple for the app.
 // These values are written by hand after registry review; validators compare
 // manifests, lockfiles and installed trees against them, never against
 // values read back from the manifests themselves.
@@ -39,10 +39,6 @@ export const APP_DEV_DEPENDENCIES = Object.freeze({
   typescript: "5.9.2",
   vite: "8.3.7",
   vitest: "4.1.12",
-});
-
-export const PROBE_DEV_DEPENDENCIES = Object.freeze({
-  typescript: "5.9.2",
 });
 
 // Exempt only the exact audited first-party tuple (9.2.0/17.0.2) from the
@@ -86,16 +82,7 @@ export const SCOPES = Object.freeze({
       devDependencies: APP_DEV_DEPENDENCIES,
     },
     // zudo-doc 17 ships host-controlled Search commands and a disabled ZDTP
-    // gate, so the app consumes the unpatched upstream package too.
-    patches: [],
-  },
-  probe: {
-    name: "@ccresdoc/node-free-latest-probe",
-    sections: {
-      dependencies: RUNTIME_DEPENDENCIES,
-      optionalDependencies: CARRIER_DEPENDENCIES,
-      devDependencies: PROBE_DEV_DEPENDENCIES,
-    },
+    // gate, so the app consumes the unpatched upstream package.
     patches: [],
   },
 });
