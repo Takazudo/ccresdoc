@@ -4,9 +4,9 @@ The standing record of what CCResDoc depends on, why each one stays, and what an
 audit already settled. Read it before proposing a removal or replacement, so that
 settled questions are not reopened without new evidence.
 
-The published toolchain (`@takazudo/zfb*` 9.2.0, `@takazudo/zudo-doc` 17.0.2, and
-their runtime peers) is fixed in `scripts/lib/toolchain-contract.mjs` and is not
-repeated here. Change it there; the validators read nothing back from manifests.
+The published toolchain (`@takazudo/zfb*`, `@takazudo/zudo-doc` and their runtime
+peers) is fixed in `scripts/lib/toolchain-contract.mjs` and is not repeated here.
+Change it there; the validators read nothing back from manifests.
 
 ## Scopes
 
@@ -17,39 +17,7 @@ repeated here. Change it there; the validators read nothing back from manifests.
 
 The repository root `package.json` declares no dependencies.
 
-## Audit of 2026-11-11 (after the zudo-doc 10 / zfb 6 upgrade)
-
-### Removed
-
-Nothing. Every declaration in both pnpm scopes and all three Cargo manifests has
-call sites or a recorded reason below. The two candidates that were tried were
-reverted after review (see "Tried and reverted").
-
-### Updated for security (lockfile only)
-
-- **Rust**, all within existing semver ranges and each released at least two
-  weeks before the update:
-  - `plist` 1.9.0 → 1.10.3, bringing `quick-xml` 0.39.2 → 0.42.0. This fixes
-    RUSTSEC-2026-0194 and RUSTSEC-2026-0195. plist 1.10 adds `base64` 0.23.
-  - `anyhow` 1.0.102 → 1.0.104 (RUSTSEC-2026-0190, unsound).
-  - `rustix` 1.1.4 → 1.1.6 (RUSTSEC-2026-0486, unsound).
-  - `tokio` 1.52.1 → 1.54.1 (RUSTSEC-2026-0386, unsound).
-- **JS, both scopes:** `hono` 4.13.3 → 4.13.17.
-  - hono is reached only through `@takazudo/zfb-runtime` (`^4.12.25`) and is staged
-    into the packaged runtime.
-  - The update fixes GHSA-gqvv-2mrq-wpjv, GHSA-g6gw-c38x-mqfc, GHSA-crvj-82cr-hjcx,
-    GHSA-hxh3-vqpv-xpqv and GHSA-5r4p-p66f-jhc7.
-  - 4.13.18 was newer than the 24-hour `minimumReleaseAge` floor and was not taken.
-- **`pnpm dedupe` (app):** a stale `picomatch` 4.0.5 resolution was merged into
-  4.0.7.
-
-Net effect:
-
-| Graph | Before | After |
-| --- | --- | --- |
-| `Cargo.lock` packages | 491 | 492 (plist's new `base64` 0.23) |
-| `app/pnpm-lock.yaml` packages | 221 | 220 |
-| Compatibility fixture packages | 141 | 141 |
+## Settled decisions (audit of 2026-11-11)
 
 ### Tried and reverted (settled; do not re-propose without new evidence)
 
@@ -74,7 +42,7 @@ Net effect:
 
 ### Considered and kept
 
-JS (both scopes):
+JS (`app/package.json`):
 
 | Dependency | Why it stays |
 | --- | --- |
@@ -118,8 +86,7 @@ Rust:
 - `unic-*` (unmaintained) come from `urlpattern` via `tauri-utils`.
 - `unsafe-libyaml`: see `serde_yaml` above.
 
-`cargo audit` reports 0 vulnerabilities. `pnpm audit` reports none in either
-scope.
+At that audit, `cargo audit` reported 0 vulnerabilities and `pnpm audit` none.
 
 ### Explicit non-goals
 
