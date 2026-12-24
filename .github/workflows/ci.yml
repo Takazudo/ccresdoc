@@ -145,7 +145,8 @@ jobs:
 
       # Exclude the src-tauri crate (`ccresdoc`) from Linux CI: tauri v2 pulls
       # in webkit2gtk / gtk3 system libs that aren't on ubuntu-latest by default.
-      # The Tauri host is verified locally via `cargo tauri build` (mac-only).
+      # Its clippy and unit tests run in the host-macos job below; the packaged
+      # app is still verified on a Mac with `cargo tauri build`.
       # `ccresdoc-claude-md` (the selected-resource MDX generator + watcher) and
       # `ccresdoc-host-domain` (a Tauri-free build of the host's settings,
       # appearance and runtime-policy modules) are pure Rust and run cleanly on
@@ -155,3 +156,29 @@ jobs:
 
       - name: cargo test --workspace --exclude ccresdoc
         run: cargo test --workspace --exclude ccresdoc
+
+  host-macos:
+    name: Host crate (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@stable # pinned-by-policy exception: dtolnay/rust-toolchain is tag-versioned; no stable commit SHA convention exists for this action
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      # tauri-build rejects a bundle.resources glob that matches nothing. Clippy
+      # and the unit tests never read the staged workspace, so an empty marker
+      # stands in for `pnpm run stage:runtime` and keeps Node out of this job.
+      - name: Placeholder for the staged runtime workspace
+        run: mkdir -p src-tauri/runtime-workspace && touch src-tauri/runtime-workspace/.ci-placeholder
+
+      - name: cargo clippy -p ccresdoc --all-targets
+        run: cargo clippy -p ccresdoc --all-targets -- -D warnings
+
+      - name: cargo test -p ccresdoc
+        run: cargo test -p ccresdoc
