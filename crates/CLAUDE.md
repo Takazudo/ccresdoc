@@ -41,6 +41,12 @@
   file/directory swaps never collide on a case-insensitive volume; then
   creations, then rewrites. Each change is journaled before its destructive
   write, and the marker and search index advance only after the documents.
+- A new directory inside a kept mount is built with all its files in the
+  transaction's staging area and renamed in once, never over an existing path;
+  it is journaled right after the rename. Creating it in place let zfb on Linux
+  tick on the directory before its file existed, so the first `page` event after
+  the commit still answered 404 for the new page. The rename does not put the
+  directory, the rewrites and the search index in one zfb tick.
 - A committed revision is *published* at zfb's first SSE `page` event after the
   commit. Probes fetch each URL once after that event, never with sleeps or
   retry loops.
