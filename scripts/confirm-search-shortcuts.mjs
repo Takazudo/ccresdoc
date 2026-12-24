@@ -30,7 +30,10 @@ const appRoot = join(repoRoot, "app");
 const appRequire = createRequire(join(appRoot, "package.json"));
 const defaultUrl = "http://127.0.0.1:4892/docs/";
 const timeoutMs = 10_000;
-const searchTerm = "resource";
+// "source" appears several times in the release-owned docs home article
+// (app/src/content/docs/index.mdx); the probe needs at least two article
+// matches and the search index must return results for it.
+const searchTerm = "source";
 const modifiers = [
   { name: "Meta", label: "Cmd", metaKey: true, ctrlKey: false },
   { name: "Control", label: "Ctrl", metaKey: false, ctrlKey: true },
@@ -241,8 +244,10 @@ async function assertSpaCleanup(page, modifier) {
   await page.locator('input[aria-label="Find in page"]').fill(searchTerm);
   await waitForMarks(page, 2);
 
+  // A plain checkout has no generated source categories in the header, so the
+  // release-owned home article's Document Sources link is the fallback.
   const navLink = page.locator(
-    'header a[href*="/docs/claude"], header a[href*="/docs/codex"]',
+    'header a[href*="/docs/claude"], header a[href*="/docs/codex"], article.zd-content a[href^="/docs/ccresdoc/document-sources"]',
   ).first();
   await navLink.waitFor({ state: "visible", timeout: timeoutMs });
   await page.evaluate(() => {

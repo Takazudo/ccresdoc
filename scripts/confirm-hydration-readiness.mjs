@@ -473,7 +473,8 @@ async function runBrowserSurface({ context, page, diagnostics, reloadGuard, base
     requestAnimationFrame(sample);
   }, { selectors: LOAD_CONTROL_SELECTORS, settledSource: loadControlsSettled.toString() });
   await reloadGuard.checkpoint("client-router swap");
-  const target = page.locator('a[href*="/docs/hydration-pages/page-001/"]').first();
+  // zudo-doc 19's closed mobile drawer carries hidden copies of the page tree.
+  const target = page.locator('a[href*="/docs/hydration-pages/page-001/"]').filter({ visible: true }).first();
   await target.waitFor({ state: "visible", timeout: 5_000 });
   await target.click();
   await page.waitForFunction(() => location.pathname.endsWith("/docs/hydration-pages/page-001/"), undefined, { timeout: 15_000 });
