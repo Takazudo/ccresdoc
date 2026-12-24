@@ -340,6 +340,8 @@ async function main() {
 
   skill(alphaRoot, "edited", "Edited Probe", `Initial alpha body ${term("initial")}.`);
   skill(alphaRoot, "steady", "Steady Probe", `Steady alpha body ${term("steady")}.`);
+  // zfb 10 writes decoded UTF-8 output paths but serves the percent-encoded URL.
+  skill(alphaRoot, "日本語-probe", "日本語 Probe", `Unicode alpha body ${term("unicode")}.`);
   note(betaRoot, "guide/intro.md", "Beta Intro", `Beta body ${term("beta")}.`);
   const locked = join(betaRoot, "guide", "locked.md");
   note(betaRoot, "guide/locked.md", "Beta Locked", "Unreadable during the failing first launch.");
@@ -393,6 +395,17 @@ async function main() {
     const index = searchEntries(search.body);
     assert.ok(entriesFor(index, "alpha-notes").some((entry) => entry.body?.includes(term("initial"))));
     assert.ok(entriesFor(index, "beta-docs").some((entry) => entry.body?.includes(term("beta"))));
+    const unicodeUrl = "/docs/alpha-notes/skills/%E6%97%A5%E6%9C%AC%E8%AA%9E-probe/";
+    const unicodePage = await once("recovery", unicodeUrl);
+    assert.equal(unicodePage.status, 200, "a non-ASCII skill must be served at its percent-encoded URL");
+    assert.match(unicodePage.body, new RegExp(term("unicode")));
+    // zudo-doc's CategoryNav spells the href with raw UTF-8 (browsers encode it
+    // on navigation); accept either spelling of the same route.
+    assert.ok(
+      [unicodeUrl, decodeURI(unicodeUrl)].some((href) => alpha.body.includes(`href="${href}"`)),
+      "CategoryNav must link the non-ASCII skill",
+    );
+    assert.ok(entriesFor(index, "alpha-notes").some((entry) => entry.url === unicodeUrl), "search must publish the same encoded URL");
     for (const [label, body] of [["landing", alpha.body], ["page", page.body], ["search", search.body]]) assertPrivate(`recovery ${label}`, body);
     record("recovery publishes every enabled source coherently", { marker: commit.marker, summary: commit.summary, fastPath: tick.fastPath, publishMs: tick.publishMs });
   }
