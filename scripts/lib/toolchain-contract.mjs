@@ -3,8 +3,8 @@
 // manifests, lockfiles and installed trees against them, never against
 // values read back from the manifests themselves.
 
-export const ZFB_VERSION = "9.2.0";
-export const ZUDO_DOC_VERSION = "17.0.2";
+export const ZFB_VERSION = "10.1.0";
+export const ZUDO_DOC_VERSION = "19.2.0";
 export const PACKAGE_MANAGER = "pnpm@12.26.0";
 export const NODE_ENGINE = ">=26.15.0";
 export const PNPM_ENGINE = ">=12.0.0";
@@ -41,7 +41,7 @@ export const APP_DEV_DEPENDENCIES = Object.freeze({
   vitest: "4.1.12",
 });
 
-// Exempt only the exact audited first-party tuple (9.2.0/17.0.2) from the
+// Exempt only the exact audited first-party tuple (ZFB_VERSION / ZUDO_DOC_VERSION) from the
 // 1440-minute release-age window, retaining the age gate for all other
 // dependencies; a future audited bump can then land without waiting a day.
 export const RELEASE_AGE_EXCLUDES = Object.freeze([
@@ -54,9 +54,10 @@ export const RELEASE_AGE_EXCLUDES = Object.freeze([
 ]);
 
 // zudo-doc dependencies reachable from the package exports the app imports
-// (route-context -> extract-headings -> parse5). Every other zudo-doc
-// dependency serves its Node CLI or disabled plugins and is not staged.
-export const ZUDO_DOC_RUNTIME_DEPENDENCIES = Object.freeze(["parse5"]);
+// (route-context -> extract-headings -> parse5; route-context -> category-icon
+// assertions and the auto logo mark -> @takazudo/zudo-icons). Every other
+// zudo-doc dependency serves its Node CLI or disabled plugins and is not staged.
+export const ZUDO_DOC_RUNTIME_DEPENDENCIES = Object.freeze(["parse5", "@takazudo/zudo-icons"]);
 
 // Packages a migrated scope must not declare directly.
 export const FORBIDDEN_DIRECT_DEPENDENCIES = Object.freeze([
