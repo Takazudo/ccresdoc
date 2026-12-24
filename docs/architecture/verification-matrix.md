@@ -151,9 +151,21 @@ pnpm run test:runtime-digest
 pnpm run test:runtime-files
 pnpm run probe:runtime-package
 pnpm run probe:runtime-content
+pnpm --dir app exec playwright install --with-deps webkit
+pnpm run test:hydration-readiness
 pnpm run check:package-facts
 pnpm b4push
 ```
+
+Two more browser probes run in the CI frontend job only (not in b4push).
+`test:search-shortcuts` drives Cmd/Ctrl+F Find in Page and Cmd/Ctrl+K search
+in Chromium against a native `zfb dev` that CI starts on port 4892; run it
+locally against `pnpm dev`. `test:hydration-readiness` checks semantic
+readiness and island hydration on a 361-page synthetic tree in WebKit, using a
+temporary copy of the staged runtime workspace. On Linux (2026-12-24) each ran
+three times in a row and passed every time: about 1.6 s for search shortcuts
+against a warm dev server, and 18 to 21 s for hydration readiness. WebKit on
+Linux is not WKWebView; it does not stand in for the packaged-app check.
 
 The frontend suite covers route aliases/chrome, generated fixture semantics,
 catalog/index/CSS/font parity, theme no-flash/bootstrap/switcher hydration,
