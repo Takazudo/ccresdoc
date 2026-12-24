@@ -23,6 +23,10 @@ set -euo pipefail
 #                 instant publish together under one generation; after a
 #                 Settings restart, only the new generation's watchers publish
 #                 (issue #175).
+#   host-term     Direct SIGTERM to the probe-owned host PID, not Quit. The
+#                 owned sidecar group must empty and the loopback port must
+#                 release within the same teardown budget (issue #348).
+#   host-int      Direct SIGINT to the probe-owned host PID, same assertions.
 # A foreign process and a foreign loopback listener started beforehand must
 # survive every scenario. Node is a failing sentinel on PATH, and no owned
 # group may contain a Node or plugin-host process at any sample. Teardown is
@@ -34,14 +38,14 @@ source "$SCRIPT_DIR/lib/launch-fixture.sh"
 
 usage() {
   echo "Usage: bash scripts/test-macos-lifecycle.sh --bundle /absolute/path/CCResDoc.app [scenario...]"
-  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers (default: all)"
+  echo "Scenarios: cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers host-term host-int (default: all)"
 }
 if [[ "${1:-}" == --help ]]; then usage; exit 0; fi
 if [[ "${1:-}" != --bundle || $# -lt 2 ]]; then usage >&2; exit 2; fi
 APP_PATH="$2"
 shift 2
 SCENARIOS=("$@")
-if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers); fi
+if (( ${#SCENARIOS[@]} == 0 )); then SCENARIOS=(cold-quit cold-cancel rebuild-quit supersede refresh-cancel watchers host-term host-int); fi
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "SKIP lifecycle: requires macOS arm64" >&2
   exit 77
@@ -520,6 +524,23 @@ concurrent_edit() {
   return 1
 }
 
+scenario_host_signal() {
+  local signal="$1" port started
+  begin_scenario "host-$signal"
+  wait_new_sidecar "" "initial"
+  wait_ready "$(sidecar_port)" || { echo "error: host never became ready before $signal" >&2; return 1; }
+  port="$(sidecar_port)"
+  snapshot "ready before $signal"
+  started="$(now_ms)"
+  # Signal only the probe-owned host PID. The sidecar group is a different
+  # process group and must be torn down by the host's Quit path.
+  kill -s "$signal" "$APP_PID"
+  measure_teardown "$started" 0
+  snapshot "after $signal"
+  assert_port_released "$port" 4892
+  end_scenario "host-$signal: groups gone ${TEARDOWN_GROUPS_MS} ms, host ${TEARDOWN_HOST_MS} ms after $signal to host PID $APP_PID; port $port released; foreign survived"
+}
+
 scenario_watchers() {
   local first p2 switch_line stale
   begin_scenario "watchers"
@@ -557,6 +578,8 @@ for SCENARIO in "${SCENARIOS[@]}"; do
     supersede) scenario_supersede ;;
     refresh-cancel) scenario_refresh_cancel ;;
     watchers) scenario_watchers ;;
+    host-term) scenario_host_signal TERM ;;
+    host-int) scenario_host_signal INT ;;
     *) echo "error: unknown scenario $SCENARIO" >&2; exit 2 ;;
   esac
 done
