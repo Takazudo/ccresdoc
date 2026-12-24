@@ -197,6 +197,27 @@ fn skills_emit_page_tree_and_subpages() {
     assert!(idx.contains("sidebar_position: 902"));
 }
 
+// zfb 10 writes static output under decoded UTF-8 paths while URLs stay
+// percent-encoded, so a non-ASCII skill directory must keep its name verbatim
+// in the generated tree (the build and dev server then serve the encoded URL).
+#[test]
+fn non_ascii_skill_names_are_generated_verbatim() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let claude = tmp.path().join("dot-claude");
+    let docs = tmp.path().join("docs");
+    write(
+        &claude,
+        "skills/日本語-skill/SKILL.md",
+        "---\nname: 日本語スキル\ndescription: Unicode skill\n---\n\nUnicode body marker.",
+    );
+
+    let report = generate(&config_for(&claude, &docs)).unwrap();
+    assert_eq!(report.skills, 1);
+    let skill = read(&docs.join("claude-skills/日本語-skill/index.mdx"));
+    assert!(skill.contains("title: \"日本語スキル\""));
+    assert!(skill.contains("Unicode body marker."));
+}
+
 #[test]
 fn skill_description_truncated_to_200_chars() {
     let tmp = tempfile::TempDir::new().unwrap();

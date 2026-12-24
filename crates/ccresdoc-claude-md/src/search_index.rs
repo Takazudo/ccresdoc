@@ -200,8 +200,25 @@ fn route_url(slug: &str) -> String {
     if slug.is_empty() {
         format!("{DOCS_URL_PREFIX}/")
     } else {
-        format!("{DOCS_URL_PREFIX}/{slug}/")
+        let encoded: Vec<String> = slug.split('/').map(canonical_encode_segment).collect();
+        format!("{DOCS_URL_PREFIX}/{}/", encoded.join("/"))
     }
+}
+
+/// Percent-encode one route segment the way zfb spells canonical route URLs
+/// (`canonicalEncodeSegment` in `@takazudo/zfb-runtime`: `encodeURIComponent`
+/// plus `!'()*`), so search results link to the same URLs as the sidebar and a
+/// name containing `?` or `#` is not cut into a query or fragment.
+fn canonical_encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn truncate_chars(value: &str, max_chars: usize) -> String {
@@ -605,6 +622,42 @@ mod tests {
                 "id" | "title" | "body" | "url" | "description"
             )
         }));
+    }
+
+    #[test]
+    fn urls_use_zfb_canonical_percent_encoding() {
+        let entries = build_search_index([
+            page(
+                SearchIndexNamespace::Claude,
+                "claude/skills/日本語-skill",
+                "日本語",
+                "body",
+            ),
+            page(
+                SearchIndexNamespace::Claude,
+                "claude/skills/what-is-this?",
+                "Odd",
+                "body",
+            ),
+            page(
+                SearchIndexNamespace::Claude,
+                "claude/skills/a b(c)!*'#",
+                "Punct",
+                "body",
+            ),
+        ]);
+        let by_title = |title: &str| entries.iter().find(|entry| entry.title == title).unwrap();
+        assert_eq!(
+            by_title("日本語").url,
+            "/docs/claude/skills/%E6%97%A5%E6%9C%AC%E8%AA%9E-skill/"
+        );
+        assert_eq!(by_title("Odd").url, "/docs/claude/skills/what-is-this%3F/");
+        assert_eq!(
+            by_title("Punct").url,
+            "/docs/claude/skills/a%20b%28c%29%21%2A%27%23/"
+        );
+        // The id stays the decoded slug so ownership scoping is unchanged.
+        assert_eq!(by_title("日本語").id, "claude:claude/skills/日本語-skill");
     }
 
     #[test]

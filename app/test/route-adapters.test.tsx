@@ -423,7 +423,14 @@ describe("host-owned package route adapters", () => {
     const mobileProps = JSON.parse(
       mobileToggle!.getAttribute("data-props") ?? "null",
     );
-    expect(mobileProps.nodes).toEqual([]);
+    // With no headerNav, the drawer shows the same page tree as the desktop
+    // sidebar (zudo-doc 19.2.0); it used to fall back to an empty main menu.
+    const desktopTree = shell.querySelector<HTMLElement>('[data-zfb-island="SidebarTree"]');
+    expect(desktopTree).not.toBeNull();
+    const desktopProps = JSON.parse(desktopTree!.getAttribute("data-props") ?? "null");
+    expect(mobileProps.nodes.length).toBeGreaterThan(0);
+    expect(mobileProps.nodes).toEqual(desktopProps.nodes);
+    expect(mobileProps.nodes.map((node: { href?: string }) => node.href)).toContain("/docs/claude/");
     expect(mobileProps.rootMenuItems).toEqual([]);
     expect(mobileProps.backToMenuLabel).toBeDefined();
   });
