@@ -35,10 +35,10 @@ export const CARRIER_DEPENDENCIES = Object.freeze(
 
 export const APP_DEV_DEPENDENCIES = Object.freeze({
   "happy-dom": "21.0.4",
-  playwright: "1.62.1",
+  playwright: "1.66.1",
   typescript: "5.9.2",
-  vite: "8.3.7",
-  vitest: "4.1.12",
+  vite: "8.4.5",
+  vitest: "5.1.2",
 });
 
 // Exempt only the exact audited first-party tuple (ZFB_VERSION / ZUDO_DOC_VERSION) from the

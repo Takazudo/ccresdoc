@@ -116,12 +116,12 @@ function assertRepositoryContracts() {
   const appPackage = readJson(join(appRoot, "package.json"));
   assert.equal(
     appPackage.devDependencies?.playwright,
-    "1.62.1",
+    "1.66.1",
     "app/package.json must keep the pinned Playwright dependency",
   );
   assert.match(
     readFileSync(join(appRoot, "pnpm-lock.yaml"), "utf8"),
-    /playwright(?:-core)?@1\.62\.1/,
+    /playwright(?:-core)?@1\.66\.1/,
     "app/pnpm-lock.yaml must keep the pinned Playwright resolution",
   );
 
