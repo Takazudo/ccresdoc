@@ -243,7 +243,11 @@ no retry-until-success GET counts as evidence. Scenarios:
   agree each time.
 - **Generation failure.** An unreadable file keeps the previous revision: the
   search index stays byte-identical, and the marker and body are unchanged.
-- **Recovery after the failure.** The fixed revision publishes.
+- **Recovery after the failure.** The fixed revision publishes. This is the
+  only step that adds a new directory inside a kept mount. The host renames that
+  directory in with its files already present, because on Linux zfb could
+  otherwise tick on the directory alone, and the first `page` event after the
+  commit would answer 404 for the new page (issue #378).
 - **Zero enabled sources.** The management article and `/docs/` stay up, both
   mounts answer 404, and search has no source entries.
 

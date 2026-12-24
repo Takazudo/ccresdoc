@@ -167,3 +167,58 @@ pub fn promote_and_publish(
     }
     Ok(journal)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(workspace: &Path, marker: &str, files: &[(&str, &str)]) -> CandidateTree {
+        let root = workspace.join(TRANSITIONS_DIR).join(marker);
+        for (relative, body) in files {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, body).unwrap();
+        }
+        CandidateTree {
+            root,
+            marker: marker.into(),
+            source_mounts: BTreeMap::from([("source-a".into(), "notes".into())]),
+            counts: runtime::ResourceCounts::default(),
+        }
+    }
+
+    #[test]
+    fn search_failure_after_a_directory_install_restores_documents_manifest_and_index() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path();
+        let landing = "---\ntitle: Notes\n---\n\nfirst\n";
+        let first = candidate(workspace, "first", &[("notes/index.mdx", landing)]);
+        promote_and_publish(workspace, &first, "backup")
+            .unwrap()
+            .commit()
+            .unwrap();
+        let manifest = workspace.join(OWNED_SOURCES_MANIFEST);
+        let index = workspace.join("public/docs/search-index.json");
+        let manifest_before = fs::read(&manifest).unwrap();
+        let index_before = fs::read(&index).unwrap();
+
+        let second = candidate(
+            workspace,
+            "second",
+            &[
+                ("notes/index.mdx", "---\ntitle: Notes\n---\n\nsecond\n"),
+                ("notes/fresh/page.mdx", "no frontmatter"),
+            ],
+        );
+        let error = promote_and_publish(workspace, &second, "backup").unwrap_err();
+        assert!(error.contains("search publication failed"), "{error}");
+        let notes = docs_dir(workspace).join("notes");
+        assert_eq!(
+            fs::read_to_string(notes.join("index.mdx")).unwrap(),
+            landing
+        );
+        assert!(!notes.join("fresh").exists());
+        assert_eq!(fs::read(&manifest).unwrap(), manifest_before);
+        assert_eq!(fs::read(&index).unwrap(), index_before);
+    }
+}
