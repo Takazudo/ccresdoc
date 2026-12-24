@@ -11,6 +11,7 @@ button { color: ButtonText; background: ButtonFace; border: 1px solid ButtonBord
 button:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { cursor: not-allowed; opacity: .52; }
+button[aria-busy="true"] { cursor: progress; }
 button.primary { background: Highlight; color: HighlightText; border-color: Highlight; font-weight: 650; }
 button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, ButtonBorder); }
 input[type="text"], input[type="number"], select { width: 100%; color: FieldText; background: Field; border: 1px solid var(--border); border-radius: .4rem; padding: .55rem .65rem; }
