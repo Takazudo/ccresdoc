@@ -232,6 +232,7 @@ async function publish() {
     throw new Error(`runtime-content driver exited ${status} without a result\nstdout: ${stdout}\nstderr: ${stderr}`);
   }
   assert.equal(status === 0 ? "committed" : "failed", result.status, `driver exited ${status}\nstderr: ${stderr}`);
+  commitTimeline.push({ generation, startedAt, committedAt });
   return { ...result, startedAt, committedAt };
 }
 
@@ -567,9 +568,25 @@ async function main() {
   assert.ok(!tree.split("\n").some((line) => line.includes(String(child.pid)) && /plugin-host|node /.test(line)), "no Node plugin host in the zfb process group");
 }
 
+const commitTimeline = [];
+
 try {
   await main();
   console.log(JSON.stringify({ status: "passed", ...evidence }, null, 2));
+} catch (error) {
+  // A failed assertion alone cannot tell a probe race from a zfb publication
+  // fault (#369), so print the interleaved driver, SSE and zfb timeline.
+  const ms = (at) => Math.round(at);
+  const timeline = [
+    ...commitTimeline.flatMap(({ generation, startedAt, committedAt }) => [
+      `${ms(startedAt)} driver start generation=${generation}`,
+      `${ms(committedAt)} driver commit generation=${generation}`,
+    ]),
+    ...sseEvents.map(({ at, event, data }) => `${ms(at)} sse ${event} ${String(data).slice(0, 160)}`),
+    ...stderrLines.slice(-200).map(({ at, line }) => `${ms(at)} zfb ${line}`),
+  ].sort((a, b) => Number(a.split(" ")[0]) - Number(b.split(" ")[0]));
+  console.error(`probe failure timeline (ms since probe start):\n${timeline.slice(-250).join("\n")}`);
+  throw error;
 } finally {
   if (child && child.exitCode === null) {
     try { process.kill(-child.pid, "SIGTERM"); } catch {}
