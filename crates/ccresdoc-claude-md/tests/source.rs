@@ -293,7 +293,6 @@ fn watcher_observes_missing_root_appearance_and_nested_edit() {
     ));
 }
 
-#[cfg(unix)]
 #[test]
 fn dropping_the_watch_handle_stops_the_worker_promptly() {
     let root = tempfile::tempdir().unwrap();
@@ -327,6 +326,7 @@ fn dropping_the_watch_handle_stops_the_worker_promptly() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_watcher_reconciles_added_and_retargeted_external_skill_links() {
     use std::os::unix::fs::symlink;
