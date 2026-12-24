@@ -72,6 +72,11 @@ const EPHEMERAL_WEBVIEW_ENV: &str = "CCRESDOC_EPHEMERAL_WEBVIEW";
 /// so normal `teardown` clears this only after the exact group is gone; an
 /// `atexit` hook consumes it otherwise. It is never populated from a port or
 /// process scan.
+///
+/// `0` is unowned and a positive value is the owned PGID. Any negative value is
+/// terminal, so later spawns are refused: `SIDECAR_OWNERSHIP_EXITING` when no
+/// group was recorded, otherwise the negated PGID that exit still has to stop.
+/// Keeping the PGID lets a forced exit finish a stop that another thread began.
 #[cfg(unix)]
 static OWNED_SIDECAR_PROCESS_GROUP: AtomicI32 = AtomicI32::new(0);
 #[cfg(unix)]
@@ -716,7 +721,7 @@ fn spawn_zfb_dev(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     #[cfg(unix)]
-    if OWNED_SIDECAR_PROCESS_GROUP.load(Ordering::SeqCst) == SIDECAR_OWNERSHIP_EXITING {
+    if OWNED_SIDECAR_PROCESS_GROUP.load(Ordering::SeqCst) <= SIDECAR_OWNERSHIP_EXITING {
         return Err("refusing to start zfb dev while process exit is in progress".to_string());
     }
 
@@ -724,6 +729,8 @@ fn spawn_zfb_dev(
         log_to(log_path, &format!("spawn_zfb_dev: spawn failed: {e}"));
         format!("failed to spawn zfb dev in {}: {e}", workspace.display())
     })?;
+    #[cfg(all(test, unix))]
+    tests::before_sidecar_claim();
     log_to(log_path, &format!("spawn_zfb_dev: pid={}", child.id()));
     #[cfg(unix)]
     let process_group_id = match i32::try_from(child.id()) {
@@ -744,7 +751,7 @@ fn spawn_zfb_dev(
         let mut sidecar = sidecar;
         if let Err(existing) = claim_owned_process_group(process_group_id) {
             kill_sidecar(&mut sidecar, log_path);
-            return Err(if existing == SIDECAR_OWNERSHIP_EXITING {
+            return Err(if existing <= SIDECAR_OWNERSHIP_EXITING {
                 "refusing to start zfb dev while process exit is in progress".to_string()
             } else {
                 format!(
@@ -882,25 +889,47 @@ extern "C" fn stop_owned_sidecar_at_process_exit() {
     // Keep the slot terminal while exit handlers run. A late background launch
     // may still reach `spawn` when AppKit bypassed Tauri's shutdown flag; its
     // subsequent claim must fail so that exact new child is torn down too.
-    let process_group_id =
-        OWNED_SIDECAR_PROCESS_GROUP.swap(SIDECAR_OWNERSHIP_EXITING, Ordering::SeqCst);
-    if process_group_id <= 0 {
-        return;
+    if let Some(process_group_id) = mark_sidecar_ownership_exiting() {
+        stop_process_group_at_exit(process_group_id, true);
     }
+}
 
-    if process_group_exists(process_group_id) {
-        // SAFETY: the negative id is the exact group claimed at sidecar spawn.
-        let _ = unsafe { libc::kill(-process_group_id, libc::SIGTERM) };
-    }
-    if wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(1000)) {
-        return;
+/// Make the ownership slot terminal and return the group exit must stop, even
+/// when another exit path has already marked it.
+#[cfg(unix)]
+fn mark_sidecar_ownership_exiting() -> Option<i32> {
+    let exiting = |slot: i32| match slot {
+        0 => SIDECAR_OWNERSHIP_EXITING,
+        owned if owned > 0 => -owned,
+        already_exiting => already_exiting,
+    };
+    let previous = OWNED_SIDECAR_PROCESS_GROUP
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |slot| {
+            Some(exiting(slot))
+        })
+        .unwrap_or_else(|slot| slot);
+    let marked = exiting(previous);
+    (marked < SIDECAR_OWNERSHIP_EXITING).then_some(-marked)
+}
+
+/// Bounded stop of one exact group: at most 1 s after TERM and 1 s after KILL.
+#[cfg(unix)]
+fn stop_process_group_at_exit(process_group_id: i32, term_first: bool) -> bool {
+    if term_first {
+        if process_group_exists(process_group_id) {
+            // SAFETY: the negative id is the exact group claimed at sidecar spawn.
+            let _ = unsafe { libc::kill(-process_group_id, libc::SIGTERM) };
+        }
+        if wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(1000)) {
+            return true;
+        }
     }
     if process_group_exists(process_group_id) {
         // SAFETY: the group is still allocated, so the stored PGID still names
         // this exact owned group rather than a recycled identifier.
         let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
     }
-    let _ = wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(1000));
+    wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(1000))
 }
 
 #[cfg(unix)]
@@ -938,66 +967,233 @@ fn register_sidecar_process_exit_hook() -> Result<(), String> {
 /// Direct `SIGTERM`/`SIGINT` must enter the same Quit path as the menu.
 /// The default disposition ends the process without Tauri run events, so the
 /// owned `zfb` group stays alive. The handler only writes a byte; a watcher
-/// thread then asks the app to exit, and `ExitRequested`/`Exit` tear down.
+/// thread then asks the app to exit, and `ExitRequested`/`Exit` tear down. A
+/// blocked main loop never handles that request, so the same thread stops the
+/// owned group and ends the process once a deadline passes.
 #[cfg(unix)]
-static TERMINATION_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
+const TERMINATION_SIGNALS: [i32; 2] = [libc::SIGTERM, libc::SIGINT];
+// Forced-exit budget. With the 1 s KILL wait these must sum to less than the
+// 5 s teardown bound in scripts/test-macos-lifecycle.sh.
+#[cfg(unix)]
+const TEARDOWN_START_DEADLINE: Duration = Duration::from_millis(1500);
+#[cfg(unix)]
+const TEARDOWN_FINISH_DEADLINE: Duration = Duration::from_millis(3000);
+#[cfg(unix)]
+const FORCED_EXIT_LOCK_WAIT: Duration = Duration::from_millis(500);
+#[cfg(unix)]
+const FORCED_EXIT_LOG_WAIT: Duration = Duration::from_millis(100);
 
 #[cfg(unix)]
-fn termination_signal_requests_exit(signal: i32) -> bool {
-    signal == libc::SIGTERM || signal == libc::SIGINT
+static TERMINATION_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
+#[cfg(unix)]
+static TERMINATION_HANDLERS_RUNNING: AtomicI32 = AtomicI32::new(0);
+
+#[cfg(unix)]
+fn errno_location() -> *mut libc::c_int {
+    // SAFETY: both calls only return the calling thread's errno address, and
+    // both are async-signal-safe.
+    #[cfg(target_vendor = "apple")]
+    return unsafe { libc::__error() };
+    #[cfg(not(target_vendor = "apple"))]
+    return unsafe { libc::__errno_location() };
 }
 
 #[cfg(unix)]
 extern "C" fn note_termination_signal(signal: i32) {
-    if !termination_signal_requests_exit(signal) {
-        return;
-    }
+    // SAFETY: the pointer is this thread's errno, valid for the whole call.
+    let saved_errno = unsafe { *errno_location() };
+    TERMINATION_HANDLERS_RUNNING.fetch_add(1, Ordering::SeqCst);
     let fd = TERMINATION_WRITE_FD.load(Ordering::SeqCst);
-    if fd < 0 {
-        return;
+    if fd >= 0 {
+        let byte = [signal as u8];
+        // SAFETY: `write` is async-signal-safe. The fd is nonblocking, and a
+        // failed installation waits for running handlers before closing it.
+        let _ = unsafe { libc::write(fd, byte.as_ptr().cast(), 1) };
     }
-    let byte = [1u8];
-    // SAFETY: `write` is async-signal-safe. The fd is the pipe created before
-    // the handler is installed, and a one-byte write cannot block the handler
-    // on a pipe that the watcher thread is draining.
-    let _ = unsafe { libc::write(fd, byte.as_ptr().cast(), 1) };
+    TERMINATION_HANDLERS_RUNNING.fetch_sub(1, Ordering::SeqCst);
+    // SAFETY: as above.
+    unsafe { *errno_location() = saved_errno };
+}
+
+/// Both ends are close-on-exec, so no sidecar inherits them. Only the write end
+/// is nonblocking: the handler must never wait, the watcher thread must.
+#[cfg(unix)]
+fn termination_pipe() -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)> {
+    use std::os::fd::AsRawFd;
+
+    let (reader, writer) = std::io::pipe()?;
+    let fd = writer.as_raw_fd();
+    // SAFETY: `fd` is open and owned by `writer`; these calls only read and set
+    // its status flags.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((reader, writer))
 }
 
 #[cfg(unix)]
-fn install_termination_signal_router(app_handle: AppHandle) -> Result<(), String> {
-    let mut fds = [0; 2];
-    // SAFETY: `pipe` fills two owned descriptors.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(format!(
-            "termination signal pipe: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    TERMINATION_WRITE_FD.store(fds[1], Ordering::SeqCst);
-    for signal in [libc::SIGTERM, libc::SIGINT] {
-        // SAFETY: the handler has C ABI and only writes to the pipe.
-        let previous =
-            unsafe { libc::signal(signal, note_termination_signal as *const () as usize) };
-        if previous == libc::SIG_ERR {
+fn install_termination_handlers(signals: &[i32]) -> Result<(), String> {
+    let mut previous: Vec<(i32, libc::sigaction)> = Vec::with_capacity(signals.len());
+    for &signal in signals {
+        // SAFETY: a zeroed `sigaction` is a valid value; the handler has C ABI
+        // and is async-signal-safe, and both pointers outlive the call.
+        let (result, old) = unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = note_termination_signal as *const () as usize;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            let mut old: libc::sigaction = std::mem::zeroed();
+            (libc::sigaction(signal, &action, &mut old), old)
+        };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            for (signal, old) in previous.iter().rev() {
+                // SAFETY: `old` was returned by `sigaction` for this signal.
+                let _ = unsafe { libc::sigaction(*signal, old, std::ptr::null_mut()) };
+            }
             return Err(format!(
-                "install termination handler for signal {signal}: {}",
-                std::io::Error::last_os_error()
+                "install termination handler for signal {signal}: {error}"
             ));
         }
+        previous.push((signal, old));
     }
-    let read_fd = fds[0];
+    Ok(())
+}
+
+/// `request_exit` must only ask the app to quit. `teardown_started` reports
+/// whether the normal path has begun stopping owned resources.
+#[cfg(unix)]
+fn install_termination_signal_router(
+    signals: &[i32],
+    log_path: String,
+    request_exit: impl FnOnce() + Send + 'static,
+    teardown_started: impl Fn() -> bool + Send + 'static,
+) -> Result<(), String> {
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, IntoRawFd};
+
+    let (mut reader, writer) =
+        termination_pipe().map_err(|error| format!("termination signal pipe: {error}"))?;
     thread::Builder::new()
         .name("ccresdoc-termination-signal".into())
         .spawn(move || {
             let mut byte = [0u8; 1];
-            // SAFETY: `read_fd` stays open for the process lifetime.
-            let n = unsafe { libc::read(read_fd, byte.as_mut_ptr().cast(), 1) };
-            if n > 0 {
-                app_handle.exit(0);
+            // `read_exact` retries interrupted reads. It fails only when a
+            // failed installation closed the write end.
+            if reader.read_exact(&mut byte).is_ok() {
+                route_termination_signal(
+                    i32::from(byte[0]),
+                    log_path,
+                    request_exit,
+                    teardown_started,
+                );
             }
         })
         .map_err(|error| format!("spawn termination signal watcher: {error}"))?;
+
+    TERMINATION_WRITE_FD.store(writer.as_raw_fd(), Ordering::SeqCst);
+    if let Err(error) = install_termination_handlers(signals) {
+        TERMINATION_WRITE_FD.store(-1, Ordering::SeqCst);
+        while TERMINATION_HANDLERS_RUNNING.load(Ordering::SeqCst) != 0 {
+            thread::yield_now();
+        }
+        return Err(error);
+    }
+    // The handlers use the write end for the rest of the process lifetime.
+    let _ = writer.into_raw_fd();
     Ok(())
+}
+
+#[cfg(unix)]
+fn route_termination_signal(
+    signal: i32,
+    log_path: String,
+    request_exit: impl FnOnce() + Send + 'static,
+    teardown_started: impl Fn() -> bool,
+) -> ! {
+    let received = Instant::now();
+    let request_log = log_path.clone();
+    // A separate thread, so neither a blocked log write nor a blocked exit
+    // request can hold up the deadlines.
+    let _ = thread::Builder::new()
+        .name("ccresdoc-termination-request".into())
+        .spawn(move || {
+            log_to(
+                &request_log,
+                &format!("termination signal {signal}: requesting normal exit"),
+            );
+            request_exit();
+        });
+
+    let deadline = loop {
+        let deadline = if teardown_started() {
+            TEARDOWN_FINISH_DEADLINE
+        } else {
+            TEARDOWN_START_DEADLINE
+        };
+        let elapsed = received.elapsed();
+        if elapsed >= deadline {
+            break deadline;
+        }
+        thread::sleep((deadline - elapsed).min(Duration::from_millis(25)));
+    };
+    force_termination(signal, deadline == TEARDOWN_FINISH_DEADLINE, &log_path)
+}
+
+/// Stop the recorded sidecar group without the main loop and end the process.
+/// The ownership lock, once taken, is held until `_exit`, so no launch can
+/// spawn behind it. `_exit` skips the `atexit` hook, which waits on that lock.
+#[cfg(unix)]
+fn force_termination(signal: i32, teardown_began: bool, log_path: &str) -> ! {
+    let ownership_transition = lock_ownership_transition_within(FORCED_EXIT_LOCK_WAIT);
+    let process_group_id = mark_sidecar_ownership_exiting();
+    // Teardown that already began has sent TERM; do not grant a second grace.
+    let stopped = process_group_id.map(|id| stop_process_group_at_exit(id, !teardown_began));
+
+    let reason = if teardown_began {
+        "teardown did not finish"
+    } else {
+        "teardown did not begin"
+    };
+    let lock = if ownership_transition.is_some() {
+        "taken"
+    } else {
+        "timed out"
+    };
+    let group = match (process_group_id, stopped) {
+        (Some(id), Some(true)) => format!("group {id} stopped"),
+        (Some(id), _) => format!("group {id} survived SIGKILL timeout"),
+        (None, _) => "no recorded group".to_string(),
+    };
+    let message = format!(
+        "termination signal {signal}: forced exit ({reason}; ownership lock {lock}; {group})"
+    );
+    let log_path = log_path.to_string();
+    let (logged, wait_logged) = std::sync::mpsc::channel();
+    let _ = thread::Builder::new().spawn(move || {
+        log_to(&log_path, &message);
+        let _ = logged.send(());
+    });
+    let _ = wait_logged.recv_timeout(FORCED_EXIT_LOG_WAIT);
+    // SAFETY: `_exit` ends the process immediately and has no preconditions.
+    unsafe { libc::_exit(128 + signal) }
+}
+
+#[cfg(unix)]
+fn lock_ownership_transition_within(max: Duration) -> Option<std::sync::MutexGuard<'static, ()>> {
+    let start = Instant::now();
+    loop {
+        match SIDECAR_OWNERSHIP_TRANSITION.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+        if start.elapsed() >= max {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Reap the direct child while waiting for every member of its exact process
@@ -2247,12 +2443,27 @@ fn main() {
             }
             log_to(&log_path, "setup: starting CCResDoc");
             #[cfg(unix)]
-            install_termination_signal_router(app.handle().clone()).unwrap_or_else(|error| {
-                log_to(
-                    &log_path,
-                    &format!("termination signal router failed: {error}"),
-                );
-            });
+            {
+                let exit_handle = app.handle().clone();
+                let state_handle = app.handle().clone();
+                install_termination_signal_router(
+                    &TERMINATION_SIGNALS,
+                    log_path.clone(),
+                    move || exit_handle.exit(0),
+                    move || {
+                        state_handle
+                            .state::<AppState>()
+                            .shutting_down
+                            .load(Ordering::SeqCst)
+                    },
+                )
+                .unwrap_or_else(|error| {
+                    log_to(
+                        &log_path,
+                        &format!("termination signal router failed: {error}"),
+                    );
+                });
+            }
 
             // ── Menu ──
             let built_menu = menu::build(app)?;
@@ -3013,12 +3224,358 @@ mod tests {
     }
 
     #[cfg(unix)]
+    const TERMINATION_MODE_ENV: &str = "CCRESDOC_TEST_TERMINATION_MODE";
+    #[cfg(unix)]
+    const TERMINATION_DIR_ENV: &str = "CCRESDOC_TEST_TERMINATION_DIR";
+    /// The bound `scripts/test-macos-lifecycle.sh` holds the packaged app to.
+    #[cfg(unix)]
+    const TERMINATION_BOUND: Duration = Duration::from_millis(5000);
+
+    #[cfg(unix)]
+    const COOPERATIVE_SIDECAR: &str = "#!/bin/sh
+trap 'echo term > got-term; exit 0' TERM
+echo $$ > pgid.tmp && mv pgid.tmp pgid
+while :; do sleep 0.05; done
+";
+    #[cfg(unix)]
+    const STUBBORN_SIDECAR: &str = "#!/bin/sh
+trap '' TERM HUP INT
+(while :; do sleep 1; done) &
+echo $$ > pgid.tmp && mv pgid.tmp pgid
+while :; do sleep 1; done
+";
+
+    /// Called by `spawn_zfb_dev` between the spawn and the ownership claim.
+    /// In the `claim-window` helper it signals the process there and keeps the
+    /// window open until the forced path is already waiting for the lock.
+    #[cfg(unix)]
+    pub(super) fn before_sidecar_claim() {
+        if std::env::var_os(TERMINATION_MODE_ENV).is_some_and(|mode| mode == "claim-window") {
+            // SAFETY: signals only this helper process.
+            unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+            thread::sleep(TEARDOWN_START_DEADLINE + Duration::from_millis(100));
+        }
+    }
+
+    #[cfg(unix)]
+    fn write_fake_zfb(dir: &Path, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("fake-zfb");
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+
+    #[cfg(unix)]
+    fn wait_for_file(path: &Path) -> String {
+        let start = Instant::now();
+        loop {
+            if let Ok(contents) = std::fs::read_to_string(path) {
+                if contents.ends_with('\n') {
+                    return contents;
+                }
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{} never appeared",
+                path.display()
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Body of the helper process: the production spawn, claim, exit hook and
+    /// signal router, with only the app's main loop replaced per mode.
+    #[cfg(unix)]
     #[test]
-    fn termination_signals_request_the_quit_path() {
-        assert!(termination_signal_requests_exit(libc::SIGTERM));
-        assert!(termination_signal_requests_exit(libc::SIGINT));
-        assert!(!termination_signal_requests_exit(libc::SIGUSR1));
-        assert!(!termination_signal_requests_exit(libc::SIGHUP));
+    fn termination_helper_process() {
+        let Some(mode) = std::env::var_os(TERMINATION_MODE_ENV) else {
+            return;
+        };
+        let mode = mode.into_string().unwrap();
+        let dir = PathBuf::from(std::env::var_os(TERMINATION_DIR_ENV).unwrap());
+        let log = dir.join("host.log").to_string_lossy().into_owned();
+        let teardown_began = Arc::new(AtomicBool::new(false));
+
+        register_sidecar_process_exit_hook().unwrap();
+        let exit_mode = mode.clone();
+        let exit_flag = teardown_began.clone();
+        install_termination_signal_router(
+            &TERMINATION_SIGNALS,
+            log.clone(),
+            move || match exit_mode.as_str() {
+                "healthy" => std::process::exit(0),
+                "teardown-stalled" => exit_flag.store(true, Ordering::SeqCst),
+                "exit-hook-running" => {
+                    thread::sleep(Duration::from_millis(1200));
+                    std::process::exit(0);
+                }
+                _ => {}
+            },
+            move || teardown_began.load(Ordering::SeqCst),
+        )
+        .unwrap();
+        let _sidecar = spawn_zfb_dev(&dir.join("fake-zfb"), &dir, 1, &log).unwrap();
+        let _lock = (mode == "lock-held").then(|| SIDECAR_OWNERSHIP_TRANSITION.lock().unwrap());
+        std::fs::write(dir.join("ready"), "ready\n").unwrap();
+        thread::sleep(Duration::from_secs(30));
+        panic!("the helper outlived its test");
+    }
+
+    #[cfg(unix)]
+    struct TerminationRun {
+        code: Option<i32>,
+        elapsed: Duration,
+        log: String,
+        got_term: bool,
+    }
+
+    #[cfg(unix)]
+    fn run_termination(mode: &str, script: &str, signals: &[i32]) -> TerminationRun {
+        struct Cleanup {
+            helper: Child,
+            pgid: Option<i32>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.helper.kill();
+                let _ = self.helper.wait();
+                if let Some(pgid) = self.pgid.filter(|pgid| process_group_exists(*pgid)) {
+                    // SAFETY: the group this test's own helper created.
+                    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        write_fake_zfb(dir.path(), script);
+        let helper = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::termination_helper_process"])
+            .env(TERMINATION_MODE_ENV, mode)
+            .env(TERMINATION_DIR_ENV, dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut run = Cleanup { helper, pgid: None };
+        let pgid: i32 = wait_for_file(&dir.path().join("pgid"))
+            .trim()
+            .parse()
+            .unwrap();
+        run.pgid = Some(pgid);
+        if !signals.is_empty() {
+            wait_for_file(&dir.path().join("ready"));
+        }
+
+        let started = Instant::now();
+        for (index, signal) in signals.iter().enumerate() {
+            if index > 0 {
+                thread::sleep(Duration::from_millis(200));
+            }
+            // SAFETY: the target is this test's own unreaped direct child.
+            assert_eq!(
+                unsafe { libc::kill(run.helper.id() as i32, *signal) },
+                0,
+                "signal the helper"
+            );
+        }
+        let status = loop {
+            if let Some(status) = run.helper.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                started.elapsed() < TERMINATION_BOUND,
+                "{mode}: the host outlived the bound"
+            );
+            thread::sleep(Duration::from_millis(10));
+        };
+        while process_group_exists(pgid) {
+            assert!(
+                started.elapsed() < TERMINATION_BOUND,
+                "{mode}: sidecar group {pgid} outlived the bound"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        let elapsed = started.elapsed();
+        let log = std::fs::read_to_string(dir.path().join("host.log")).unwrap();
+        println!(
+            "{mode} {signals:?}: {} ms, {status}\n{log}",
+            elapsed.as_millis()
+        );
+        TerminationRun {
+            code: status.code(),
+            elapsed,
+            log,
+            got_term: dir.path().join("got-term").exists(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_of_a_responsive_app_takes_the_normal_path() {
+        for signal in TERMINATION_SIGNALS {
+            let run = run_termination("healthy", COOPERATIVE_SIDECAR, &[signal]);
+            assert_eq!(run.code, Some(0));
+            assert!(run.log.contains("requesting normal exit"));
+            assert!(!run.log.contains("forced exit"));
+            assert!(
+                run.got_term,
+                "the sidecar must keep a default, unblocked SIGTERM"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_is_forced_when_the_main_loop_is_stalled() {
+        for signal in TERMINATION_SIGNALS {
+            let run = run_termination("main-loop-stalled", STUBBORN_SIDECAR, &[signal]);
+            assert_eq!(run.code, Some(128 + signal));
+            assert!(run.elapsed >= TEARDOWN_START_DEADLINE);
+            assert!(run
+                .log
+                .contains("teardown did not begin; ownership lock taken"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_is_forced_when_teardown_stalls_after_it_began() {
+        let run = run_termination(
+            "teardown-stalled",
+            STUBBORN_SIDECAR,
+            &[libc::SIGTERM, libc::SIGINT],
+        );
+        assert_eq!(run.code, Some(128 + libc::SIGTERM));
+        assert!(run.elapsed >= TEARDOWN_FINISH_DEADLINE);
+        assert!(run
+            .log
+            .contains("teardown did not finish; ownership lock taken"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_between_spawn_and_claim_leaves_no_child() {
+        let run = run_termination("claim-window", STUBBORN_SIDECAR, &[]);
+        assert_eq!(run.code, Some(128 + libc::SIGTERM));
+        assert!(run.log.contains("ownership lock taken; group"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_is_forced_when_the_ownership_lock_is_unavailable() {
+        let run = run_termination("lock-held", STUBBORN_SIDECAR, &[libc::SIGTERM]);
+        assert_eq!(run.code, Some(128 + libc::SIGTERM));
+        assert!(run.log.contains("ownership lock timed out; group"));
+    }
+
+    /// The hook holds the lock and has already marked the slot, so the forced
+    /// path must still learn which group to stop. Either path may finish first.
+    #[cfg(unix)]
+    #[test]
+    fn termination_during_the_exit_hook_leaves_no_child() {
+        run_termination("exit-hook-running", STUBBORN_SIDECAR, &[libc::SIGTERM]);
+    }
+
+    #[cfg(unix)]
+    static TERMINATION_STATICS: Mutex<()> = Mutex::new(());
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_handler_never_blocks_and_preserves_errno() {
+        use std::os::fd::AsRawFd;
+        let _statics = TERMINATION_STATICS.lock().unwrap();
+        let (_reader, writer) = termination_pipe().unwrap();
+        TERMINATION_WRITE_FD.store(writer.as_raw_fd(), Ordering::SeqCst);
+        // SAFETY: this thread's errno.
+        unsafe { *errno_location() = libc::EDOM };
+        // More than any pipe buffer holds, so later writes fail with EAGAIN.
+        for _ in 0..200_000 {
+            note_termination_signal(libc::SIGTERM);
+        }
+        // SAFETY: as above.
+        let errno = unsafe { *errno_location() };
+        TERMINATION_WRITE_FD.store(-1, Ordering::SeqCst);
+        assert_eq!(errno, libc::EDOM);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_router_rolls_back_a_partial_installation() {
+        let _statics = TERMINATION_STATICS.lock().unwrap();
+        let held_by_watcher = Arc::new(());
+        let captured = held_by_watcher.clone();
+        // SIGKILL cannot be caught, so the second installation step fails.
+        let error = install_termination_signal_router(
+            &[libc::SIGUSR2, libc::SIGKILL],
+            String::new(),
+            move || drop(captured),
+            || false,
+        )
+        .unwrap_err();
+        assert!(error.contains("signal 9"), "{error}");
+        assert_eq!(TERMINATION_WRITE_FD.load(Ordering::SeqCst), -1);
+        // SAFETY: a null new action only queries the current one.
+        let current = unsafe {
+            let mut current: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(libc::SIGUSR2, std::ptr::null(), &mut current);
+            current.sa_sigaction
+        };
+        assert_eq!(current, libc::SIG_DFL);
+        let start = Instant::now();
+        while Arc::strong_count(&held_by_watcher) > 1 {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "the watcher must see the closed pipe and end"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_pipe_is_not_inherited_by_the_sidecar() {
+        use std::os::fd::AsRawFd;
+        let (reader, writer) = termination_pipe().unwrap();
+        let fds = [reader.as_raw_fd(), writer.as_raw_fd()];
+        let inherited = |label: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let bin = write_fake_zfb(
+                dir.path(),
+                &format!(
+                    "#!/bin/sh
+for fd in {} {}; do [ -p /dev/fd/$fd ] && echo $fd >> seen; done
+echo done >> seen
+",
+                    fds[0], fds[1]
+                ),
+            );
+            let log = dir.path().join("host.log").to_string_lossy().into_owned();
+            let mut sidecar = spawn_zfb_dev(&bin, dir.path(), 1, &log).expect(label);
+            let start = Instant::now();
+            let seen = loop {
+                let seen = std::fs::read_to_string(dir.path().join("seen")).unwrap_or_default();
+                if seen.ends_with("done\n") {
+                    break seen;
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "{label}");
+                thread::sleep(Duration::from_millis(10));
+            };
+            kill_sidecar(&mut sidecar, &log);
+            seen
+        };
+        assert_eq!(inherited("close-on-exec"), "done\n");
+
+        for fd in fds {
+            // SAFETY: both descriptors are open and owned by this test.
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_SETFD, 0) }, 0);
+        }
+        assert_eq!(
+            inherited("control"),
+            format!("{}\n{}\ndone\n", fds[0], fds[1]),
+            "the probe must detect descriptors that are inherited"
+        );
     }
 
     /// `Option::take()` on the shared sidecar state yields the value exactly
