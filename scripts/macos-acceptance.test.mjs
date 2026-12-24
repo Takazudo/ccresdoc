@@ -271,6 +271,23 @@ test("Accessibility scripts look up the probe-owned process with an explicit ele
   }
 });
 
+test("Settings helper presses Save exactly once, outside any loop", () => {
+  // A second press would hide Settings dropping one made during validation.
+  const script = readFileSync(resolve(root, "scripts/assert-app-settings-port.applescript"), "utf8");
+  let handler = "";
+  let loopDepth = 0;
+  const presses = [];
+  for (const line of script.split("\n").map((raw) => raw.replace(/--.*$/, "").trim())) {
+    handler = line.match(/^on (?!error\b)(\w+)/)?.[1] ?? handler;
+    if (/^repeat\b/.test(line)) loopDepth += 1;
+    if (/^end repeat\b/.test(line)) loopDepth -= 1;
+    for (const _ of line.matchAll(/AXPress|\bclick\b|\bkey code\b|\bkeystroke return\b/g)) {
+      presses.push({ line, handler, loopDepth });
+    }
+  }
+  assert.deepEqual(presses, [{ line: 'perform action "AXPress" of saveButton', handler: "run", loopDepth: 0 }]);
+});
+
 test("Accessibility scripts match the shipped find-bar and appearance-dialog labels", () => {
   const search = readFileSync(resolve(root, "scripts/assert-app-search.applescript"), "utf8");
   const findBar = readFileSync(resolve(root, "app/src/browser-chrome/find-in-page/find-bar.js"), "utf8");

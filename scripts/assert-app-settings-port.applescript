@@ -1,8 +1,9 @@
 -- Packaged lifecycle helper used by scripts/test-macos-lifecycle.sh.
 -- Opens Settings with Command-, on the probe-owned host, replaces the
--- Preferred port with argv 2 and presses Save, which applies the server
--- change and restarts documentation. It returns as soon as Save was pressed;
--- the caller observes the restart through the host log and process table.
+-- Preferred port with argv 2 and presses Save exactly once, which applies the
+-- server change and restarts documentation. It returns once that press was
+-- accepted, reporting whether validation was still running; the caller
+-- observes the restart through the host log and process table.
 
 on run argv
   if (count of argv) is not 2 then error "Expected the probe-owned app PID and a port"
@@ -54,17 +55,30 @@ on run argv
         if (current date) > saveDeadline then error "Preferred port never read " & newPort & " with Save enabled (saw " & fieldValue & ")"
         delay 0.1
       end repeat
-      -- submit() drops a press that lands while a per-keystroke validation
-      -- is still running. An accepted press makes the form busy, which
-      -- disables Cancel for the apply; press again until that is observed.
-      repeat with pressAttempt from 1 to 5
-        if enabled of saveButton then perform action "AXPress" of saveButton
-        repeat with attempt from 1 to 30
-          if not (my cancel_enabled(settingsWindow)) then return "Settings Save accepted with preferred port " & newPort & " (press " & pressAttempt & ")"
-          delay 0.1
-        end repeat
+
+      -- The press may land while the keystrokes are still being validated, which
+      -- is the case under test: never wait for that to settle, and never press
+      -- twice. Nothing walks the window before the press, to avoid delaying it.
+      perform action "AXPress" of saveButton
+
+      -- Typing already replaced any status from an earlier save (each input
+      -- event starts a validation), so an accepted status seen here is new.
+      set ellipsis to character id 8230
+      set validatingSeen to "no"
+      set lastStatus to ""
+      set firstSample to true
+      set acceptDeadline to (current date) + 15
+      repeat
+        set statusText to my status_text(settingsWindow)
+        if statusText is not "" then set lastStatus to statusText
+        if firstSample and statusText starts with ("Validating" & ellipsis) then set validatingSeen to "yes"
+        set firstSample to false
+        if my cancel_disabled(settingsWindow) then exit repeat
+        if statusText is in {"Saving" & ellipsis, "Applying" & ellipsis, "Saved and active"} then exit repeat
+        if (current date) > acceptDeadline then error "The single Save press was dropped for preferred port " & newPort & " (last status: " & lastStatus & ")"
+        delay 0.1
       end repeat
-      error "Settings never started applying preferred port " & newPort
+      return "Settings Save accepted with preferred port " & newPort & " (Validating seen at the press: " & validatingSeen & ")"
     end tell
   end tell
 end run
@@ -117,3 +131,27 @@ on cancel_enabled(settingsWindow)
   if cancelButton is missing value then return false
   tell application "System Events" to return (enabled of cancelButton)
 end cancel_enabled
+
+on cancel_disabled(settingsWindow)
+  set cancelButton to my find_button(settingsWindow, "Cancel")
+  if cancelButton is missing value then return false
+  tell application "System Events" to return not (enabled of cancelButton)
+end cancel_disabled
+
+-- The text of the header's operation-status output (setPhase and submit in
+-- settings-shell.mjs), or "" while it shows nothing.
+on status_text(settingsWindow)
+  set ellipsis to character id 8230
+  tell application "System Events"
+    set allItems to entire contents of settingsWindow
+    repeat with candidateRef in allItems
+      set candidateItem to contents of candidateRef
+      set itemText to ""
+      try
+        if (role of candidateItem as text) is "AXStaticText" then set itemText to (value of candidateItem as text)
+      end try
+      if itemText starts with ("Validating" & ellipsis) or itemText is in {"Saving" & ellipsis, "Applying" & ellipsis, "Saved and active", "Saved, not active"} then return itemText
+    end repeat
+  end tell
+  return ""
+end status_text
