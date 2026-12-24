@@ -92,11 +92,36 @@ jobs:
         timeout-minutes: 10
         run: pnpm run test:browser-navigation
 
+      # Starts the native carrier (not the Node .bin wrapper) on the authored
+      # port before app/dist exists, so the dev server has no stale boot seed.
+      - name: Search shortcut confirmation (Chromium, native zfb dev)
+        timeout-minutes: 5
+        run: |
+          (cd app && exec ./node_modules/@takazudo/zfb-linux-x64-gnu/zfb dev --port 4892) > "$RUNNER_TEMP/zfb-dev.log" 2>&1 &
+          dev_pid=$!
+          trap 'kill "$dev_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 90); do
+            if curl -sf -o /dev/null http://127.0.0.1:4892/docs/; then break; fi
+            if ! kill -0 "$dev_pid" 2>/dev/null; then cat "$RUNNER_TEMP/zfb-dev.log"; exit 1; fi
+            sleep 1
+          done
+          pnpm run test:search-shortcuts || { cat "$RUNNER_TEMP/zfb-dev.log"; exit 1; }
+
       - name: Native zfb build
         run: pnpm --dir app exec zfb build
 
       - name: Pruned runtime workspace lifecycle
         run: pnpm run probe:runtime-package
+
+      # Unlike Chromium, WebKit needs libraries the runner image lacks, so this
+      # install is required rather than best effort.
+      - name: Install pinned Playwright WebKit and its system dependencies
+        run: pnpm --dir app exec playwright install --with-deps webkit
+
+      # The probe stages its own temporary copy of the runtime workspace.
+      - name: Hydration readiness confirmation (WebKit, staged runtime)
+        timeout-minutes: 5
+        run: pnpm run test:hydration-readiness
 
       - name: Runtime content publication on one native zfb dev
         run: pnpm run probe:runtime-content
