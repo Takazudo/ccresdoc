@@ -924,12 +924,22 @@ fn stop_process_group_at_exit(process_group_id: i32, term_first: bool) -> bool {
             return true;
         }
     }
-    if process_group_exists(process_group_id) {
-        // SAFETY: the group is still allocated, so the stored PGID still names
-        // this exact owned group rather than a recycled identifier.
-        let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
+    // On macOS one group KILL can miss a member that is being forked at that
+    // moment, so repeat it for as long as the group exists.
+    let start = Instant::now();
+    loop {
+        if process_group_exists(process_group_id) {
+            // SAFETY: the group is still allocated, so the stored PGID still
+            // names this exact owned group rather than a recycled identifier.
+            let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
+        }
+        if wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(25)) {
+            return true;
+        }
+        if start.elapsed() >= Duration::from_millis(1000) {
+            return false;
+        }
     }
-    wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(1000))
 }
 
 #[cfg(unix)]
@@ -3436,6 +3446,7 @@ while :; do sleep 1; done
             assert!(run
                 .log
                 .contains("teardown did not begin; ownership lock taken"));
+            assert!(run.log.contains(" stopped)"));
         }
     }
 
@@ -3452,6 +3463,7 @@ while :; do sleep 1; done
         assert!(run
             .log
             .contains("teardown did not finish; ownership lock taken"));
+        assert!(run.log.contains(" stopped)"));
     }
 
     #[cfg(unix)]
@@ -3460,6 +3472,7 @@ while :; do sleep 1; done
         let run = run_termination("claim-window", STUBBORN_SIDECAR, &[]);
         assert_eq!(run.code, Some(128 + libc::SIGTERM));
         assert!(run.log.contains("ownership lock taken; group"));
+        assert!(run.log.contains(" stopped)"));
     }
 
     #[cfg(unix)]
@@ -3468,6 +3481,7 @@ while :; do sleep 1; done
         let run = run_termination("lock-held", STUBBORN_SIDECAR, &[libc::SIGTERM]);
         assert_eq!(run.code, Some(128 + libc::SIGTERM));
         assert!(run.log.contains("ownership lock timed out; group"));
+        assert!(run.log.contains(" stopped)"));
     }
 
     /// The hook holds the lock and has already marked the slot, so the forced
@@ -3476,6 +3490,32 @@ while :; do sleep 1; done
     #[test]
     fn termination_during_the_exit_hook_leaves_no_child() {
         run_termination("exit-hook-running", STUBBORN_SIDECAR, &[libc::SIGTERM]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exit_kill_reaches_members_forked_while_it_is_sent() {
+        use std::os::unix::process::CommandExt;
+
+        for attempt in 0..30u64 {
+            let child = Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "n=0; while [ $n -lt 60 ]; do sleep 30 & n=$((n+1)); done; wait",
+                ])
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let pgid = i32::try_from(child.id()).unwrap();
+            // Land inside the fork loop, at a different point each time.
+            thread::sleep(Duration::from_micros(20_000 + attempt * 500));
+            let stopped = stop_process_group_at_exit(pgid, false);
+            if !stopped {
+                // SAFETY: the group this test created, reported as still alive.
+                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+            }
+            assert!(stopped, "attempt {attempt}: a group member survived");
+        }
     }
 
     #[cfg(unix)]
