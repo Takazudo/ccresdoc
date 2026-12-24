@@ -3498,7 +3498,7 @@ while :; do sleep 1; done
         use std::os::unix::process::CommandExt;
 
         for attempt in 0..30u64 {
-            let child = Command::new("/bin/sh")
+            let mut child = Command::new("/bin/sh")
                 .args([
                     "-c",
                     "n=0; while [ $n -lt 60 ]; do sleep 30 & n=$((n+1)); done; wait",
@@ -3514,6 +3514,8 @@ while :; do sleep 1; done
                 // SAFETY: the group this test created, reported as still alive.
                 unsafe { libc::kill(-pgid, libc::SIGKILL) };
             }
+            // Already reaped by the call above; this only settles the handle.
+            let _ = child.wait();
             assert!(stopped, "attempt {attempt}: a group member survived");
         }
     }
