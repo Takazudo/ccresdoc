@@ -4,9 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -1376,18 +1377,41 @@ pub struct SourceWatchHandle {
     debouncer: Option<Box<dyn std::any::Any + Send>>,
     sender: Option<mpsc::Sender<WatchMessage>>,
     join: Option<JoinHandle<()>>,
+    monitor_stop: Option<Arc<AtomicBool>>,
+    monitor_join: Option<JoinHandle<()>>,
 }
 impl Drop for SourceWatchHandle {
     fn drop(&mut self) {
+        if let Some(stop) = &self.monitor_stop {
+            stop.store(true, Ordering::SeqCst);
+        }
         if let Some(sender) = &self.sender {
             let _ = sender.send(WatchMessage::Stop);
         }
         self.sender = None;
+        if let Some(join) = self.monitor_join.take() {
+            let _ = join.join();
+        }
+        self.monitor_stop = None;
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
         self.debouncer = None;
     }
+}
+
+/// How often the source watcher re-checks whether each configured root exists.
+///
+/// notify-debouncer-full 0.3.2 drops a Remove when FSEvents also queues a
+/// Create for the same path. macOS reports a deleted directory that way, so
+/// the debounced callback never sees the root disappear. Linux inotify emits
+/// Remove alone, which is why the same test passes on CI. Existence polling
+/// is the macOS safety net for that swallowed deletion and for the later
+/// reappearance; nested edits still arrive through the debouncer.
+const ROOT_EXISTENCE_POLL: Duration = Duration::from_millis(100);
+
+fn root_existence_snapshot(spec: &SourceSpec) -> (bool, bool) {
+    (spec.root.exists(), spec.scan_root.exists())
 }
 
 enum WatchMessage {
@@ -1463,6 +1487,7 @@ where
     reconcile_source_watches(&mut debouncer, &watched_roots, &mut watched)?;
     let debouncer: Arc<Mutex<SourceDebouncer>> = Arc::new(Mutex::new(debouncer));
     let worker_debouncer = debouncer.clone();
+    let monitor_spec = spec.clone();
     let join = std::thread::spawn(move || {
         while let Ok(message) = rx.recv() {
             match message {
@@ -1482,10 +1507,29 @@ where
             }
         }
     });
+    let monitor_stop = Arc::new(AtomicBool::new(false));
+    let monitor_flag = monitor_stop.clone();
+    let monitor_tx = tx.clone();
+    let monitor_join = thread::spawn(move || {
+        let mut last = root_existence_snapshot(&monitor_spec);
+        while !monitor_flag.load(Ordering::SeqCst) {
+            thread::sleep(ROOT_EXISTENCE_POLL);
+            if monitor_flag.load(Ordering::SeqCst) {
+                break;
+            }
+            let current = root_existence_snapshot(&monitor_spec);
+            if current != last {
+                last = current;
+                let _ = monitor_tx.send(WatchMessage::Event(SourceWatchEvent::Changed));
+            }
+        }
+    });
     Ok(SourceWatchHandle {
         debouncer: Some(Box::new(debouncer)),
         sender: Some(tx),
         join: Some(join),
+        monitor_stop: Some(monitor_stop),
+        monitor_join: Some(monitor_join),
     })
 }
 
