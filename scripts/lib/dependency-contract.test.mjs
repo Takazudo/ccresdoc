@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkInstalled, checkScope, checkScopesAgree, parseWorkspace } from "./dependency-contract.mjs";
+import { checkInstalled, checkScope, parseWorkspace } from "./dependency-contract.mjs";
 import { ZFB_VERSION, ZUDO_DOC_VERSION } from "./toolchain-contract.mjs";
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -18,7 +18,6 @@ const load = (dir) => {
   };
 };
 const app = load("app");
-const probe = load("compatibility/node-free-latest");
 
 function appInputs(overrides = {}) {
   return {
@@ -33,10 +32,8 @@ const expectError = (errors, pattern) => {
   assert.ok(errors.some((error) => pattern.test(error)), `expected ${pattern} in:\n${errors.join("\n")}`);
 };
 
-test("the committed app and probe scopes satisfy the audited contract", () => {
+test("the committed app scope satisfies the audited contract", () => {
   assert.deepEqual(checkScope("app", appInputs()), []);
-  assert.deepEqual(checkScope("probe", { ...probe, readPatch: () => null }), []);
-  assert.deepEqual(checkScopesAgree(app.packageJson, probe.packageJson), []);
 });
 
 test("a mismatched ZFB family pin fails in the manifest", () => {
@@ -77,10 +74,9 @@ test("a reintroduced Preact or Tailwind dependency fails", () => {
   expectError(errors, /forbidden dependencies entry: preact/);
 });
 
-test("a reintroduced consumer patch fails in either scope", () => {
+test("a reintroduced consumer patch fails", () => {
   const patched = `${app.workspace}\npatchedDependencies:\n  '@takazudo/zudo-doc@${ZUDO_DOC_VERSION}': patches/zudo-doc.patch\n`;
   expectError(checkScope("app", appInputs({ workspace: patched })), /workspace patchedDependencies/);
-  expectError(checkScope("probe", { ...probe, workspace: patched, readPatch: () => null }), /workspace patchedDependencies/);
 });
 
 test("a lockfile that records a patch fails", () => {
@@ -98,12 +94,6 @@ test("a widened release-age exclusion list fails", () => {
   expectError(checkScope("app", appInputs({ workspace })), /minimumReleaseAgeExclude/);
 });
 
-test("app and probe disagreement fails the cross-scope check", () => {
-  const probePackage = structuredClone(probe.packageJson);
-  probePackage.dependencies.zod = "4.6.6";
-  expectError(checkScopesAgree(app.packageJson, probePackage), /dependencies disagree/);
-});
-
 test("an installed tree without the host native carrier fails", () => {
   const root = mkdtempSync(join(tmpdir(), "ccresdoc-dep-contract-"));
   try {
@@ -113,15 +103,15 @@ test("an installed tree without the host native carrier fails", () => {
       writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version, ...extra }));
       return dir;
     };
-    for (const [name, version] of Object.entries(probe.packageJson.dependencies)) write(name, version);
-    for (const [name, version] of Object.entries(probe.packageJson.devDependencies)) write(name, version);
-    const errors = checkInstalled("probe", root, { platform: "linux", arch: "x64" });
+    for (const [name, version] of Object.entries(app.packageJson.dependencies)) write(name, version);
+    for (const [name, version] of Object.entries(app.packageJson.devDependencies)) write(name, version);
+    const errors = checkInstalled("app", root, { platform: "linux", arch: "x64" });
     expectError(errors, /native zfb binary is missing/);
 
     const carrier = write("@takazudo/zfb-linux-x64-gnu", ZFB_VERSION);
     writeFileSync(join(carrier, "zfb"), "");
     chmodSync(join(carrier, "zfb"), 0o644);
-    expectError(checkInstalled("probe", root, { platform: "linux", arch: "x64" }), /not executable/);
+    expectError(checkInstalled("app", root, { platform: "linux", arch: "x64" }), /not executable/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

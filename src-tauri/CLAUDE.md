@@ -360,5 +360,5 @@ quit with only app-owned children reaped.
 
 The five published zfb mappings remain in the resolver, but packaged lifecycle
 support is claimed only for macOS arm64. Linux x64 runs the native staged-copy
-contract in CI as compatibility evidence, not as a shipped Tauri target. Full
+contract in CI as portable evidence, not as a shipped Tauri target. Full
 `.app` build/launch remains a macOS-arm64 gate and cannot run on Linux CI.

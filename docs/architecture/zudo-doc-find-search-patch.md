@@ -1,7 +1,6 @@
 # Controlled Find and Search on unpatched zudo-doc
 
-CCResDoc consumes `@takazudo/zudo-doc@17.0.2` unpatched, like the independent
-compatibility fixture. The dependency contract rejects any reintroduced
+CCResDoc consumes `@takazudo/zudo-doc@17.0.2` unpatched. The dependency contract rejects any reintroduced
 `patchedDependencies` entry, and the installed-tree check requires the upstream
 Search command API and the disabled ZDTP gate this app relies on.
 

@@ -61,6 +61,9 @@ jobs:
       - name: Validate package and installed-tree pins
         run: pnpm --dir app run validate:dependencies
 
+      - name: Admitted package facts (npm integrity and native-binary digests)
+        run: pnpm run check:package-facts
+
       - name: Strict TypeScript
         run: pnpm --dir app run typecheck
 
@@ -97,9 +100,6 @@ jobs:
 
       - name: Runtime content publication on one native zfb dev
         run: pnpm run probe:runtime-content
-
-      - name: Frozen zero-plugin compatibility fixture
-        run: pnpm run check:compatibility
 
   checks:
     name: Rust checks

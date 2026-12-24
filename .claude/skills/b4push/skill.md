@@ -2,7 +2,7 @@
 name: b4push
 description: >-
   Run the repository's ten-step pre-push validation: frozen install, frontend and Settings tests,
-  Rust fmt/clippy/tests, native zfb build, runtime and compatibility probes, and actual-key
+  Rust fmt/clippy/tests, native zfb build, runtime probes, admitted package facts, and actual-key
   Chromium browser navigation. Use when: (1) Completing a PR or feature implementation, (2) Before pushing
   significant changes, (3) After large refactors or multi-file edits, (4) User says 'b4push',
   'before push', 'check everything', 'run all checks', or 'ready to push'.
@@ -26,8 +26,7 @@ Run `pnpm b4push` from the project root. This executes the repository's actual
 7. native `zfb build` from the published package-root carrier;
 8. staged runtime digest/verification plus the serialized two-launch/HMR
    node-sentinel probe;
-9. the frozen compatibility evidence check, package/config assertions, check,
-   and build; and
+9. admitted package facts (`pnpm run check:package-facts`); and
 10. actual-key Chromium browser navigation (`pnpm run test:browser-navigation`).
 
 Node and pnpm are setup/build tools. The runtime checks resolve
@@ -66,7 +65,7 @@ separately.
 3. Re-run `pnpm b4push` to confirm all checks pass
 4. Report the final status
 
-Heavy steps (Vitest, Clippy, Rust tests, zfb build, compatibility fixture build,
+Heavy steps (Vitest, Clippy, Rust tests, zfb build,
 browser navigation) queue through the machine-wide heavy-guard and print a
 `heavy-guard: verdict=PASS|FAIL|ENV_SUSPECT` line. Exit 75 means the queue timed
 out and the step never ran. On `ENV_SUSPECT`, rerun once; if it is still red with

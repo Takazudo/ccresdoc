@@ -13,7 +13,7 @@ PAIR_COMPLETE=0
 UPLOAD_TAG=""
 CLOBBER=0
 BUNDLE_ID="com.takazudo.ccresdoc"
-PACKAGE_FACTS="$REPO_ROOT/compatibility/node-free-latest/evidence/package-facts.json"
+PACKAGE_FACTS="$REPO_ROOT/scripts/lib/package-facts.json"
 
 usage() {
   cat >&2 <<'EOF'

@@ -3,9 +3,9 @@ set -euo pipefail
 
 # Before-push comprehensive check script for CCResDoc.
 # Runs: dependency pin/lock checks, frozen install, strict frontend checks,
-# cargo fmt/clippy/test, native zfb build, pruned runtime lifecycle, and the
-# frozen zero-plugin compatibility fixture, plus actual-key Chromium browser
-# navigation confirmation. Install Chromium first with:
+# cargo fmt/clippy/test, native zfb build, pruned runtime lifecycle, admitted
+# package facts, plus actual-key Chromium browser navigation confirmation.
+# Install Chromium first with:
 #   pnpm --dir app exec playwright install chromium
 # All steps run even if one fails; summary at end.
 # Invocation: bash scripts/run-b4push.sh
@@ -139,12 +139,17 @@ else
   FAILURES+=("pruned runtime lifecycle — skipped: frozen install failed")
 fi
 
-# ── Step 9: frozen compatibility fixture ─────────
-step "Step 9/10: frozen zero-plugin compatibility fixture"
-if (cd "$ROOT_DIR" && heavy pnpm run check:compatibility); then
-  pass "zero-plugin compatibility fixture passed"
+# ── Step 9: admitted package facts ───────────────
+step "Step 9/10: admitted npm integrity and native-binary digests"
+if [ "$INSTALL_OK" -eq 1 ]; then
+  if (cd "$ROOT_DIR" && pnpm run check:package-facts); then
+    pass "package facts match npm, the lockfile and the installed host carrier"
+  else
+    fail "package facts (refresh with node scripts/package-facts.mjs --refresh only after an audited bump)"
+  fi
 else
-  fail "zero-plugin compatibility fixture"
+  echo "⏭ skipping package facts (frozen install failed)"
+  FAILURES+=("package facts — skipped: frozen install failed")
 fi
 
 # ── Step 10: actual-key browser navigation ──────────────────────────────────

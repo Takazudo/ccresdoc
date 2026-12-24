@@ -149,10 +149,7 @@ pnpm run test:runtime-digest
 pnpm run test:runtime-files
 pnpm run probe:runtime-package
 pnpm run probe:runtime-content
-pnpm --dir compatibility/node-free-latest install --frozen-lockfile
-pnpm --dir compatibility/node-free-latest run evidence:check
-pnpm --dir compatibility/node-free-latest run probe:matrix
-bash scripts/check-node-free-compatibility.sh --check
+pnpm run check:package-facts
 pnpm b4push
 ```
 
@@ -174,7 +171,7 @@ the Settings Node tests; Rust
 fmt; Linux-boundary clippy and tests with `--exclude ccresdoc`; native zfb build;
 the staged runtime digest/verification, serialized two-launch probe and
 runtime-content publication probe; the
-frozen compatibility evidence/package/config/check/build fixture; and the
+admitted package facts; and the
 actual-key Chromium browser-navigation confirmation. Install Chromium before
 the local b4push run. CI strictly installs the pinned Chromium with
 `playwright install chromium`, then runs a separate best-effort

@@ -13,7 +13,6 @@ repeated here. Change it there; the validators read nothing back from manifests.
 | Scope | Manifest | Lockfile | Notes |
 | --- | --- | --- | --- |
 | Frontend app | `app/package.json` | `app/pnpm-lock.yaml` | Standalone, hoisted; parts of it are staged into the packaged runtime |
-| Compatibility fixture | `compatibility/node-free-latest/package.json` | its own `pnpm-lock.yaml` | Unpatched evidence fixture, kept on the same tuple |
 | Rust workspace | `Cargo.toml` (`crates/*`, `src-tauri`) | `Cargo.lock` | macOS arm64 is the only shipped target |
 
 The repository root `package.json` declares no dependencies.
@@ -79,9 +78,9 @@ JS (both scopes):
 
 | Dependency | Why it stays |
 | --- | --- |
-| `zod` | Required peer of zudo-doc. The compatibility fixture also imports it directly. |
+| `zod` | Required peer of zudo-doc. |
 | `katex` | Optional zudo-doc peer, but the MDX components reach its loader statically even with math off. |
-| `@takazudo/zfb-md-wasm` | Optional zudo-doc peer used by its highlight runtime. The app's toolchain test and the fixture import it directly. |
+| `@takazudo/zfb-md-wasm` | Optional zudo-doc peer used by its highlight runtime. The app's toolchain test imports it directly. |
 | `@takazudo/zfb-runtime` | Imported directly by `app/src/browser-chrome/adapter.ts`. |
 | zfb native carriers | The host resolves the package-root binary; these are declared so every platform's carrier is pinned. |
 | `happy-dom`, `vitest`, `typescript` | Test environment, test runner and typecheck. |
@@ -133,7 +132,6 @@ scope.
 
 ```sh
 (cd app && pnpm audit && pnpm dedupe --check)
-(cd compatibility/node-free-latest && pnpm audit && pnpm dedupe --check)
 cargo audit
 cargo tree --workspace --target aarch64-apple-darwin -d
 ```
