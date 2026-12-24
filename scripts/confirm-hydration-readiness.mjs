@@ -530,7 +530,7 @@ async function runBrowserSurface({ context, page, diagnostics, reloadGuard, base
 async function main() {
   const packageJson = JSON.parse(readFileSync(join(appRoot, "package.json"), "utf8"));
   assert(packageJson.devDependencies?.playwright, "app/package.json must pin Playwright as a devDependency");
-  assert.match(readFileSync(join(appRoot, "pnpm-lock.yaml"), "utf8"), /playwright(?:-core)?@1\.62\.1/);
+  assert.match(readFileSync(join(appRoot, "pnpm-lock.yaml"), "utf8"), /playwright(?:-core)?@1\.66\.1/);
   assertApplyReadinessContract();
   ensureStagedRuntime();
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));

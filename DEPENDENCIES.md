@@ -79,6 +79,15 @@ Rust:
   - Replacing it with first-party code is out of scope: a YAML parser is not a
     small utility to hand-roll.
 
+### Dev toolchain (2026-12-24)
+
+- Playwright 1.66.1, Vitest 5.1.2 and Vite 8.4.5 are the pins. Vite 8.4.6 was
+  under a day old, so the 1440-minute release-age window kept it out. happy-dom
+  stays 21.0.4.
+- TypeScript stays 5.9.2. TypeScript 7.1.2 passed both `typecheck` and
+  `zfb check` on this tree. It was not adopted because zudo-doc 19 does not
+  require it. Moving to it is a separate decision.
+
 ### Remaining `cargo audit` warnings (upstream, not actionable here)
 
 - `glib` 0.18.5 (unsound) and `proc-macro-error` (unmaintained) come from Tauri's
