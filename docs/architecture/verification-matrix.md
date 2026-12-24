@@ -1,6 +1,7 @@
 # CCResDoc architecture and verification contract
 
-CCResDoc uses the published zfb 9.2.0 family and `@takazudo/zudo-doc` 17.0.2.
+CCResDoc uses the published zfb family and `@takazudo/zudo-doc` at the versions
+in `scripts/lib/toolchain-contract.mjs`.
 The main WebView serves documentation for the active source catalog.
 
 ## Landing and readiness
@@ -52,8 +53,9 @@ shell and browse-all loads the current catalog lazily.
   navigation behavior.
 - The Rust `ccresdoc-claude-md` generators/watchers own mounted document-source generation in-process. This is intentional: it avoids a Node
   plugin host and keeps the packaged runtime node-free.
-- Tauri owns find-in-page through the WebView/native host contract. It is not
-  replaced by a Node plugin. The zfb config ends with `plugins: []`; the host
+- Find in Page is app-owned (`app/src/browser-chrome/find-in-page/`), not a
+  Node plugin; see [`zudo-doc-find-search-patch.md`](zudo-doc-find-search-patch.md).
+  The zfb config ends with `plugins: []`; the host
   owns the three route adapters because package route plugins require virtual
   modules and start Node.
 - Node and pnpm are setup/build tools only. The staged runtime resolves the

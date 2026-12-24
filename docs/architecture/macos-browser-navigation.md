@@ -4,14 +4,14 @@ This is a packaged-app host gate. Linux Chromium, Rust unit tests, and the
 staged native probe are useful evidence, but none of them proves AppKit native
 accelerator delivery or Tauri WebView/native arbitration.
 
-## Verification marker
+## Manual Mac gate
 
-`macos-arm64-browser-chrome-native: PENDING (not run in the Linux worker)`
-
-The release machine must replace `PENDING` with a dated host result (for
-example `PASS:2026-09-01/<host>`) after completing every item below. Keep the
-pending marker when no fresh macOS arm64 packaged result exists; do not infer a
-packaged result from the Linux browser harness.
+The checks below are not automated. They are a manual release gate on a macOS
+arm64 host, run on the same retained bundle as the automated smokes in
+[`verification-matrix.md`](verification-matrix.md#build-once-and-verify-the-retained-bundle-on-mac).
+Record each result, dated, with that bundle's release evidence. Until a fresh
+packaged result exists for the candidate, treat this gate as not run; never infer
+it from the Linux browser harness.
 
 ## Fresh-bundle procedure
 
@@ -55,4 +55,4 @@ The bounded launch smoke uses
 interactions cover ThemeToggle, native menu/Settings shortcuts, hide and
 reactivate, Search result navigation, and Find controls. The Settings smoke
 covers packaged configuration and runtime recovery. The broader checklist
-above requires its own native results before changing the marker.
+above requires its own native results.

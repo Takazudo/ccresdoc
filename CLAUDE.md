@@ -1,40 +1,46 @@
 # CCResDoc
 
-macOS documentation viewer for configured document sources and reusable reading
-presets (initially Claude on with `~/.claude`, Codex off with `~/.codex`).
-The thin Tauri host runs the in-process Rust generators/watchers
-(`ccresdoc-claude-md`), spawns the native `zfb` binary on the effective loopback
-port, and navigates there after semantic readiness.
+macOS arm64 Tauri app that renders configured local document sources (initially
+Claude Code at `~/.claude`, enabled, and Codex at `~/.codex`, disabled) as a
+zudo-doc site. Rust generators/watchers (`crates/ccresdoc-claude-md`) write MDX
+in-process; the host spawns the native `zfb` binary and navigates the WebView
+after semantic readiness.
 
-This project consumes the published zfb toolchain through the app's frozen
-lockfile. The hybrid architecture is documented in the epic issue (#41).
+## Rules
 
-## Key architecture facts (claim checklist)
+- **Node is a setup/build tool only.** `node_modules` comes from
+  `pnpm install --frozen-lockfile`; nothing may need Node at app runtime.
+- **Run the native carrier, never the wrapper.** The host resolves
+  `<workspace>/node_modules/@takazudo/zfb-<platform>/zfb`. `node_modules/.bin/zfb`
+  is a Node-shebang wrapper and would reintroduce a runtime Node dependency.
+- **The zfb config ends with `plugins: []`.** zudoDoc contributes Node-hosted
+  plugins and package routes; CCResDoc owns routes (`app/pages/`) and content
+  generation, so an empty final override keeps `zfb dev` from spawning a Node host.
+- **Toolchain versions live in one place.** The audited `@takazudo/zfb*` /
+  `@takazudo/zudo-doc` tuple, runtime peers, Node and pnpm pins are written by
+  hand in `scripts/lib/toolchain-contract.mjs`; validators compare manifests,
+  lockfiles and installed trees against it. Change versions there and in the
+  manifests, not in docs.
+- **Port 4892 is the authored default**, not a guarantee. When it is occupied the
+  host may pick a free loopback fallback; it never signals or kills a foreign
+  port owner.
+- **Never claim macOS results from Linux.** Linux CI, the staged runtime probe
+  and the Chromium harness do not prove packaged `.app`, WKWebView, AppKit menu
+  or FSEvents behavior. Those gates run on a macOS arm64 host; see
+  [`docs/architecture/verification-matrix.md`](docs/architecture/verification-matrix.md).
+- Packaging is privacy-scoped: the staged runtime workspace admits only
+  release-owned files and never generated source namespaces or user paths.
+- Keep dependency behavior and product guidance project-local; do not copy
+  private provenance into this repository.
+- For Tauri work, consult `/tauri-wisdom` (esp. `recipes/doc-viewer-app.mdx`).
 
-- `node_modules` is populated at **setup/build time only** via `pnpm install --frozen-lockfile` (Node at setup only — NOT at runtime).
-- The published toolchain is `@takazudo/zfb*` `9.2.0` plus `@takazudo/zudo-doc` `17.0.2`, written by hand in `scripts/lib/toolchain-contract.mjs`; the app is validated from its frozen lockfile against that contract.
-- Settings are schema v3 with the `classic` theme pack and a revision-aware source/preset catalog. Existing v2 settings migrate atomically; recognized v1 retirement is unchanged.
-- The host resolves the **native** zfb binary at the package-root carrier `<workspace>/node_modules/@takazudo/zfb-<platform>/zfb` — NOT the `.bin/zfb` Node-shebang wrapper.
-- **Port 4892**: the authored default. The host passes the validated effective
-  port to zfb and may select a free loopback fallback without touching its owner.
-- **Node-free at runtime**: the zfb config ends with `plugins: []`; host-owned route adapters replace package route/plugin entrypoints, and `zfb dev` spawns no Node host process.
-- **Writable workspace model**: bundled `.app` copies `Resources/runtime-workspace/app/` to `<app_data_dir>/app-workspace/` on first launch. A SHA-256 tree digest covers the staged workspace plus the staging/digest implementation; its refresh token gates the `.ccresdoc-workspace-ready` sentinel. Staging admits only release-owned routes/config/article files, the committed favicon and social-card assets, and theme assets; it omits `dist` and every generated source namespace.
-- **Rust document-source engine** (`crates/ccresdoc-claude-md`) generates enabled sources under their unique mounts. A private ownership manifest scopes promotion, rollback, pruning and search; each enabled source owns a watcher. Built-in Claude/Codex rules retain specialized semantics.
-- Readiness polls semantic `GET /docs/`, the app-owned management article and each enabled mounted source. The management article remains reachable with zero sources or first-launch source failure.
-- The main WebView source editor lives at `/docs/ccresdoc/document-sources/` as an ordinary zudo-doc article. Native Settings holds app options and a Resources summary/link. Its narrow IPC requires the current owned main window, loopback origin, editor route and runtime generation.
-- Admitted npm integrity and native-binary digests live in `scripts/lib/package-facts.json`; the staged Linux probe is not a macOS WebView launch.
+## Per-directory context
 
-## When working on this repo
+Read the matching file before touching a subdirectory:
 
-- For zfb-related work, consult the published package contract and this
-  repository's architecture notes first. Keep dependency behavior and product
-  guidance project-local; do not copy private provenance into this repository.
-- For Tauri work, consult `/tauri-wisdom` (esp. the `recipes/doc-viewer-app.mdx` recipe).
+- `crates/CLAUDE.md` — generator crate and the Tauri-free host-domain test crate
+- `src-tauri/CLAUDE.md` — host: sidecar, workspace copy, menus, macOS build floor
+- `app/CLAUDE.md` — zfb frontend: hoisted install, MDX content contract
 
-## Per-directory context files
-
-Detailed architecture notes are in per-directory CLAUDE.md files — read these before touching a subdirectory:
-
-- `crates/CLAUDE.md` — Rust workspace layout; the `ccresdoc-claude-md` generator crate and the Tauri-free `ccresdoc-host-domain` test crate
-- `src-tauri/CLAUDE.md` — Tauri host architecture (sidecar spawn, workspace resolution, native zfb binary, readiness poll)
-- `app/CLAUDE.md` — zfb frontend project; MDX content contract; known zfb workarounds
+Dependency decisions that must not be re-proposed without new evidence are in
+[`DEPENDENCIES.md`](DEPENDENCIES.md).
