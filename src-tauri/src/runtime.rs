@@ -278,8 +278,8 @@ enum FileChange {
     Rewritten { live: PathBuf, backup: PathBuf },
     /// Moved to the backup; rollback moves it back.
     Removed { live: PathBuf, backup: PathBuf },
-    /// A directory created for a new file; rollback removes it if empty.
-    CreatedDir(PathBuf),
+    /// A new directory renamed in with all its files; rollback deletes it.
+    InstalledDir { live: PathBuf, files: Vec<PathBuf> },
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -335,7 +335,6 @@ fn owned_relative_path(base: &Path, relative: &str) -> std::io::Result<PathBuf> 
 }
 
 fn rewrite_in_place(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
     // Truncate the existing inode instead of replacing it: watchers report a
     // modification of a known document, not a delete plus create.
     let mut file = std::fs::OpenOptions::new()
@@ -346,21 +345,41 @@ fn rewrite_in_place(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-fn create_parents(root: &Path, file: &Path, changes: &mut Vec<FileChange>) -> std::io::Result<()> {
-    let mut missing = Vec::new();
+fn topmost_missing_dir(root: &Path, file: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut topmost = None;
     let mut at = file.parent();
-    while let Some(dir) = at {
-        if dir == root || dir.exists() {
-            break;
+    while let Some(dir) = at.filter(|dir| *dir != root) {
+        match std::fs::symlink_metadata(dir) {
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                topmost = Some(dir.to_path_buf());
+            }
+            Err(error) => return Err(error),
         }
-        missing.push(dir.to_path_buf());
         at = dir.parent();
     }
-    for dir in missing.into_iter().rev() {
-        std::fs::create_dir(&dir)?;
-        changes.push(FileChange::CreatedDir(dir));
+    Ok(topmost)
+}
+
+fn write_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn rename_to_absent(from: &Path, to: &Path) -> std::io::Result<()> {
+    // rename(2) silently replaces an empty directory.
+    match std::fs::symlink_metadata(to) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(error) => Err(error),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "new document directory already exists",
+        )),
     }
-    Ok(())
 }
 
 fn prune_empty_parents(root: &Path, file: &Path) {
@@ -372,6 +391,9 @@ fn prune_empty_parents(root: &Path, file: &Path) {
         at = dir.parent();
     }
 }
+
+/// Inside the backup directory; the leading dot keeps it apart from mount names.
+const STAGED_DIRS: &str = ".staged";
 
 const LEGACY_GENERATED_NAMESPACES: &[&str] = &[
     "claude",
@@ -559,20 +581,25 @@ impl ManagedSourceJournal {
             });
             prune_empty_parents(&live_root, &live);
         }
+        let mut new_dirs: BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> = BTreeMap::new();
         for relative in &delta.created {
             let live = owned_relative_path(&live_root, relative)?;
-            let bytes = std::fs::read(owned_relative_path(candidate, relative)?)?;
-            create_parents(&live_root, &live, &mut self.file_changes)?;
+            let source = owned_relative_path(candidate, relative)?;
+            if let Some(dir) = topmost_missing_dir(&live_root, &live)? {
+                new_dirs.entry(dir).or_default().push((source, live));
+                continue;
+            }
+            let bytes = std::fs::read(source)?;
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&live)?;
             self.file_changes.push(FileChange::Created(live));
-            {
-                use std::io::Write;
-                file.write_all(&bytes)?;
-                file.sync_all()?;
-            }
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        for (dir, files) in new_dirs {
+            self.install_new_dir(dir, files)?;
         }
         for relative in &delta.rewritten {
             let live = owned_relative_path(&live_root, relative)?;
@@ -589,6 +616,32 @@ impl ManagedSourceJournal {
         Ok(())
     }
 
+    /// Publish a new directory and its `(candidate, live)` files in one rename.
+    // Linux inotify reports a new directory before its files, so zfb can tick on it alone and miss the page.
+    fn install_new_dir(
+        &mut self,
+        dir: PathBuf,
+        files: Vec<(PathBuf, PathBuf)>,
+    ) -> std::io::Result<()> {
+        let staged = self
+            .backup_dir
+            .join(STAGED_DIRS)
+            .join(self.file_changes.len().to_string());
+        let mut installed = Vec::with_capacity(files.len());
+        for (source, live) in files {
+            let target = staged.join(live.strip_prefix(&dir).map_err(std::io::Error::other)?);
+            std::fs::create_dir_all(target.parent().expect("staged file has a parent"))?;
+            write_new_file(&target, &std::fs::read(source)?)?;
+            installed.push(live);
+        }
+        rename_to_absent(&staged, &dir)?;
+        self.file_changes.push(FileChange::InstalledDir {
+            live: dir,
+            files: installed,
+        });
+        Ok(())
+    }
+
     pub fn rollback(mut self) -> std::io::Result<()> {
         let mut first = None;
         for change in self.file_changes.drain(..).rev() {
@@ -601,10 +654,7 @@ impl ManagedSourceJournal {
                     let parent = live.parent().expect("owned file has a parent");
                     std::fs::create_dir_all(parent).and_then(|()| std::fs::rename(&backup, &live))
                 }
-                FileChange::CreatedDir(dir) => match std::fs::remove_dir(&dir) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    other => other,
-                },
+                FileChange::InstalledDir { live, .. } => remove_exact(&live),
             };
             if let Err(error) = result {
                 first.get_or_insert(error);
@@ -657,7 +707,10 @@ impl ManagedSourceJournal {
                 FileChange::Created(live) => summary.created_files.push(relative(live)),
                 FileChange::Rewritten { live, .. } => summary.rewritten_files.push(relative(live)),
                 FileChange::Removed { live, .. } => summary.removed_files.push(relative(live)),
-                FileChange::CreatedDir(_) => {}
+                FileChange::InstalledDir { files, .. } => {
+                    let files = files.iter().map(|live| relative(live));
+                    summary.created_files.extend(files);
+                }
             }
         }
         summary
@@ -991,6 +1044,188 @@ mod source_journal_tests {
         assert!(!docs.join("notes/fresh").exists());
         assert_eq!(std::fs::read(&manifest).unwrap(), manifest_before);
         assert!(!backup.exists());
+    }
+
+    struct KeptMount {
+        root: tempfile::TempDir,
+        docs: PathBuf,
+        backup: PathBuf,
+        manifest: PathBuf,
+        sources: BTreeMap<String, String>,
+    }
+
+    impl KeptMount {
+        fn published(files: &[(&str, &str)]) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let mount = Self {
+                docs: root.path().join("docs"),
+                backup: root.path().join("backup"),
+                manifest: root.path().join(".ccresdoc-owned-sources.json"),
+                sources: BTreeMap::from([("source-a".into(), "notes".into())]),
+                root,
+            };
+            mount.promote("first", files).unwrap().commit().unwrap();
+            mount
+        }
+
+        fn promote(
+            &self,
+            revision: &str,
+            files: &[(&str, &str)],
+        ) -> std::io::Result<ManagedSourceJournal> {
+            let candidate = self.root.path().join(revision);
+            write_files(&candidate, files);
+            ManagedSourceJournal::promote(
+                &self.docs,
+                &candidate,
+                &self.backup,
+                &self.manifest,
+                &self.sources,
+            )
+        }
+
+        fn digest(&self) -> BTreeMap<String, String> {
+            digest_tree(&self.docs.join("notes")).unwrap()
+        }
+
+        fn names(&self, relative: &str) -> Vec<String> {
+            let mut names: Vec<_> = std::fs::read_dir(self.docs.join(relative))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    #[test]
+    fn new_directories_install_once_with_every_nested_file_and_roll_back() {
+        let mount =
+            KeptMount::published(&[("notes/index.mdx", "1"), ("notes/skills/a/index.mdx", "a")]);
+        let before = mount.digest();
+        let manifest_before = std::fs::read(&mount.manifest).unwrap();
+        let next = [
+            ("notes/index.mdx", "2"),
+            ("notes/loose.mdx", "existing parent"),
+            ("notes/skills/a/index.mdx", "a"),
+            ("notes/skills/b/deep/er/page.mdx", "nested"),
+            ("notes/skills/b/index.mdx", "b"),
+            ("notes/skills/b/other.mdx", "sibling"),
+            ("notes/skills/c/index.mdx", "c"),
+        ];
+        let journal = mount.promote("second", &next).unwrap();
+
+        let installed: Vec<_> = journal
+            .file_changes
+            .iter()
+            .filter_map(|change| match change {
+                FileChange::InstalledDir { live, .. } => Some(live.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            installed,
+            ["b", "c"].map(|name| mount.docs.join("notes/skills").join(name)),
+            "only the topmost missing directory is renamed, once"
+        );
+        let mut created = journal.summary().created_files;
+        created.sort();
+        assert_eq!(
+            created,
+            [
+                "notes/loose.mdx",
+                "notes/skills/b/deep/er/page.mdx",
+                "notes/skills/b/index.mdx",
+                "notes/skills/b/other.mdx",
+                "notes/skills/c/index.mdx",
+            ]
+        );
+        for (relative, body) in next {
+            assert_eq!(
+                std::fs::read_to_string(mount.docs.join(relative)).unwrap(),
+                body
+            );
+        }
+
+        journal.rollback().unwrap();
+        assert_eq!(mount.digest(), before);
+        assert_eq!(mount.names("notes/skills"), ["a"]);
+        assert_eq!(std::fs::read(&mount.manifest).unwrap(), manifest_before);
+        assert!(!mount.backup.exists());
+
+        mount.promote("second", &next).unwrap().commit().unwrap();
+        assert_eq!(mount.digest().len(), next.len());
+        assert!(!mount.backup.exists(), "commit leaves no staging behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failure_after_a_directory_install_restores_the_previous_tree() {
+        let mut mount =
+            KeptMount::published(&[("notes/index.mdx", "1"), ("notes/old/page.mdx", "old")]);
+        let before = mount.digest();
+        let manifest_before = std::fs::read(&mount.manifest).unwrap();
+        // A dangling link passes the collision check, so the whole-mount rename
+        // that follows the kept mount's delta is what fails.
+        std::os::unix::fs::symlink("nowhere", mount.docs.join("zeta")).unwrap();
+        mount.sources.insert("source-z".into(), "zeta".into());
+        mount
+            .promote(
+                "second",
+                &[
+                    ("notes/index.mdx", "2"),
+                    ("notes/fresh/page.mdx", "new"),
+                    ("zeta/index.mdx", "z"),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(mount.digest(), before);
+        assert_eq!(mount.names("notes"), ["index.mdx", "old"]);
+        assert_eq!(std::fs::read(&mount.manifest).unwrap(), manifest_before);
+        assert!(!mount.backup.exists());
+    }
+
+    #[test]
+    fn case_only_directory_rename_installs_the_new_spelling_and_rolls_back() {
+        let mount = KeptMount::published(&[
+            ("notes/index.mdx", "1"),
+            ("notes/guide/one.mdx", "one"),
+            ("notes/guide/two.mdx", "two"),
+        ]);
+        let before = mount.digest();
+        let journal = mount
+            .promote(
+                "second",
+                &[
+                    ("notes/index.mdx", "2"),
+                    ("notes/Guide/one.mdx", "one"),
+                    ("notes/Guide/two.mdx", "two"),
+                ],
+            )
+            .unwrap();
+        assert_eq!(mount.names("notes"), ["Guide", "index.mdx"]);
+        assert_eq!(mount.names("notes/Guide"), ["one.mdx", "two.mdx"]);
+        journal.rollback().unwrap();
+        assert_eq!(mount.names("notes"), ["guide", "index.mdx"]);
+        assert_eq!(mount.digest(), before);
+    }
+
+    #[test]
+    fn directory_install_refuses_an_existing_empty_directory() {
+        let mount = KeptMount::published(&[("notes/index.mdx", "1")]);
+        let mut journal = mount
+            .promote("second", &[("notes/index.mdx", "2")])
+            .unwrap();
+        let source = mount.root.path().join("page.mdx");
+        std::fs::write(&source, "new").unwrap();
+        let taken = mount.docs.join("notes/taken");
+        std::fs::create_dir(&taken).unwrap();
+        let error = journal
+            .install_new_dir(taken.clone(), vec![(source, taken.join("page.mdx"))])
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        journal.rollback().unwrap();
+        assert!(taken.is_dir(), "rollback removes only what was installed");
     }
 
     #[test]
