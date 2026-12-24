@@ -1229,6 +1229,29 @@ fn wait_owned_process_group_gone(
     }
 }
 
+/// Repeats KILL for up to 1 s: on macOS one group KILL can miss a member that
+/// is being forked at that moment.
+#[cfg(unix)]
+fn kill_owned_process_group(child: &mut Child, process_group_id: i32, log_path: &str) -> bool {
+    let start = Instant::now();
+    loop {
+        if process_group_exists(process_group_id) {
+            signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
+        }
+        if wait_owned_process_group_gone(
+            child,
+            process_group_id,
+            Duration::from_millis(25),
+            Duration::from_millis(5),
+        ) {
+            return true;
+        }
+        if start.elapsed() >= Duration::from_millis(1000) {
+            return false;
+        }
+    }
+}
+
 fn kill_sidecar(sidecar: &mut Sidecar, log_path: &str) {
     let pid = sidecar.child.id();
     #[cfg(unix)]
@@ -1260,15 +1283,7 @@ fn kill_sidecar(sidecar: &mut Sidecar, log_path: &str) {
             log_to(log_path, "kill_sidecar: group exited after SIGTERM");
         } else {
             log_to(log_path, "kill_sidecar: escalating group to SIGKILL");
-            if process_group_exists(process_group_id) {
-                signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
-            }
-            if !wait_owned_process_group_gone(
-                &mut sidecar.child,
-                process_group_id,
-                Duration::from_millis(1000),
-                Duration::from_millis(50),
-            ) {
+            if !kill_owned_process_group(&mut sidecar.child, process_group_id, log_path) {
                 log_to(
                     log_path,
                     &format!(
@@ -3494,10 +3509,10 @@ while :; do sleep 1; done
 
     #[cfg(unix)]
     #[test]
-    fn exit_kill_reaches_members_forked_while_it_is_sent() {
+    fn group_kill_reaches_members_forked_while_it_is_sent() {
         use std::os::unix::process::CommandExt;
 
-        for attempt in 0..30u64 {
+        for attempt in 0..60u64 {
             let mut child = Command::new("/bin/sh")
                 .args([
                     "-c",
@@ -3509,7 +3524,11 @@ while :; do sleep 1; done
             let pgid = i32::try_from(child.id()).unwrap();
             // Land inside the fork loop, at a different point each time.
             thread::sleep(Duration::from_micros(20_000 + attempt * 500));
-            let stopped = stop_process_group_at_exit(pgid, false);
+            let stopped = if attempt % 2 == 0 {
+                stop_process_group_at_exit(pgid, false)
+            } else {
+                kill_owned_process_group(&mut child, pgid, "")
+            };
             if !stopped {
                 // SAFETY: the group this test created, reported as still alive.
                 unsafe { libc::kill(-pgid, libc::SIGKILL) };
