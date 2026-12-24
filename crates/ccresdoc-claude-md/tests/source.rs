@@ -293,6 +293,39 @@ fn watcher_observes_missing_root_appearance_and_nested_edit() {
     ));
 }
 
+#[test]
+fn dropping_the_watch_handle_stops_the_worker_promptly() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    fs::create_dir(&source).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<SourceWatchEvent>();
+    let spec = SourceSpec {
+        id: "dropped".into(),
+        label: "Dropped".into(),
+        root: source.clone(),
+        scan_root: source,
+        mount: "dropped".into(),
+        rule: SourceRule::Custom {
+            format: SourceFormat::Markdown,
+            include: vec!["**/*.md".into()],
+            exclude: vec![],
+        },
+    };
+    let watch = watch_source(spec, std::time::Duration::from_millis(100), move |event| {
+        let _ = tx.send(event);
+    })
+    .unwrap();
+    let started = std::time::Instant::now();
+    drop(watch);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // The worker owns the callback, so a closed channel means the thread ended.
+    while let Ok(_event) = rx.try_recv() {}
+    assert!(matches!(
+        rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn codex_watcher_reconciles_added_and_retargeted_external_skill_links() {

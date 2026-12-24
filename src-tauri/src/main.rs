@@ -935,6 +935,71 @@ fn register_sidecar_process_exit_hook() -> Result<(), String> {
     }
 }
 
+/// Direct `SIGTERM`/`SIGINT` must enter the same Quit path as the menu.
+/// The default disposition ends the process without Tauri run events, so the
+/// owned `zfb` group stays alive. The handler only writes a byte; a watcher
+/// thread then asks the app to exit, and `ExitRequested`/`Exit` tear down.
+#[cfg(unix)]
+static TERMINATION_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
+
+#[cfg(unix)]
+fn termination_signal_requests_exit(signal: i32) -> bool {
+    signal == libc::SIGTERM || signal == libc::SIGINT
+}
+
+#[cfg(unix)]
+extern "C" fn note_termination_signal(signal: i32) {
+    if !termination_signal_requests_exit(signal) {
+        return;
+    }
+    let fd = TERMINATION_WRITE_FD.load(Ordering::SeqCst);
+    if fd < 0 {
+        return;
+    }
+    let byte = [1u8];
+    // SAFETY: `write` is async-signal-safe. The fd is the pipe created before
+    // the handler is installed, and a one-byte write cannot block the handler
+    // on a pipe that the watcher thread is draining.
+    let _ = unsafe { libc::write(fd, byte.as_ptr().cast(), 1) };
+}
+
+#[cfg(unix)]
+fn install_termination_signal_router(app_handle: AppHandle) -> Result<(), String> {
+    let mut fds = [0; 2];
+    // SAFETY: `pipe` fills two owned descriptors.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(format!(
+            "termination signal pipe: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    TERMINATION_WRITE_FD.store(fds[1], Ordering::SeqCst);
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        // SAFETY: the handler has C ABI and only writes to the pipe.
+        let previous =
+            unsafe { libc::signal(signal, note_termination_signal as *const () as usize) };
+        if previous == libc::SIG_ERR {
+            return Err(format!(
+                "install termination handler for signal {signal}: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
+    let read_fd = fds[0];
+    thread::Builder::new()
+        .name("ccresdoc-termination-signal".into())
+        .spawn(move || {
+            let mut byte = [0u8; 1];
+            // SAFETY: `read_fd` stays open for the process lifetime.
+            let n = unsafe { libc::read(read_fd, byte.as_mut_ptr().cast(), 1) };
+            if n > 0 {
+                app_handle.exit(0);
+            }
+        })
+        .map_err(|error| format!("spawn termination signal watcher: {error}"))?;
+    Ok(())
+}
+
 /// Reap the direct child while waiting for every member of its exact process
 /// group to disappear. The group, rather than the listening port or group
 /// leader alone, is the lifecycle contract.
@@ -2181,6 +2246,13 @@ fn main() {
                 *state.log_path.lock().unwrap() = log_path.clone();
             }
             log_to(&log_path, "setup: starting CCResDoc");
+            #[cfg(unix)]
+            install_termination_signal_router(app.handle().clone()).unwrap_or_else(|error| {
+                log_to(
+                    &log_path,
+                    &format!("termination signal router failed: {error}"),
+                );
+            });
 
             // ── Menu ──
             let built_menu = menu::build(app)?;
@@ -2938,6 +3010,15 @@ mod tests {
         assert_tree_copied(&dst);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn termination_signals_request_the_quit_path() {
+        assert!(termination_signal_requests_exit(libc::SIGTERM));
+        assert!(termination_signal_requests_exit(libc::SIGINT));
+        assert!(!termination_signal_requests_exit(libc::SIGUSR1));
+        assert!(!termination_signal_requests_exit(libc::SIGHUP));
     }
 
     /// `Option::take()` on the shared sidecar state yields the value exactly

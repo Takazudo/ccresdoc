@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use notify::{RecursiveMode, Watcher};
@@ -1390,11 +1390,50 @@ impl Drop for SourceWatchHandle {
     }
 }
 
+/// How often the source watcher re-checks whether each configured root exists.
+///
+/// notify-debouncer-full 0.3.2 drops a Remove when FSEvents also queued a
+/// Create for the same path, which is how macOS reports a deleted directory.
+/// The fix is in 0.8.0, which needs a newer Rust than this repo pins. Linux
+/// inotify is unaffected but runs the same check so CI covers it.
+const ROOT_EXISTENCE_POLL: Duration = Duration::from_millis(500);
+
+fn root_existence_snapshot(spec: &SourceSpec) -> (bool, bool) {
+    (spec.root.exists(), spec.scan_root.exists())
+}
+
 enum WatchMessage {
     Event(SourceWatchEvent),
     Stop,
 }
 type SourceDebouncer = Debouncer<notify::RecommendedWatcher, FileIdMap>;
+
+/// Publishes queued events until `Stop`, plus `Changed` whenever `snapshot`
+/// differs from `last` at an `interval` deadline that messages do not postpone.
+fn run_watch_worker<S: PartialEq>(
+    rx: &mpsc::Receiver<WatchMessage>,
+    interval: Duration,
+    mut last: S,
+    mut snapshot: impl FnMut() -> S,
+    mut publish: impl FnMut(SourceWatchEvent),
+) {
+    let mut deadline = Instant::now() + interval;
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(WatchMessage::Event(event)) => publish(event),
+            Ok(WatchMessage::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if Instant::now() >= deadline {
+            deadline = Instant::now() + interval;
+            let current = snapshot();
+            if current != last {
+                last = current;
+                publish(SourceWatchEvent::Changed);
+            }
+        }
+    }
+}
 
 /// Watches external roots and current direct Codex skill-link targets. Link
 /// additions and retargets reconcile the external watches before publishing
@@ -1409,6 +1448,9 @@ where
 {
     let (tx, rx) = mpsc::channel::<WatchMessage>();
     let callback = tx.clone();
+    // Taken before the watches are installed, so a root that changes while they
+    // are being set up still differs at the first check.
+    let initial_roots = root_existence_snapshot(&spec);
     let watched_roots = source_watch_roots(&spec);
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -1464,23 +1506,24 @@ where
     let debouncer: Arc<Mutex<SourceDebouncer>> = Arc::new(Mutex::new(debouncer));
     let worker_debouncer = debouncer.clone();
     let join = std::thread::spawn(move || {
-        while let Ok(message) = rx.recv() {
-            match message {
-                WatchMessage::Stop => break,
-                WatchMessage::Event(event) => {
-                    let current_roots = source_watch_roots(&spec);
-                    if let Err(error) = reconcile_source_watches(
-                        &mut worker_debouncer.lock().unwrap(),
-                        &current_roots,
-                        &mut watched,
-                    ) {
-                        on_change(SourceWatchEvent::Error(error));
-                    }
-                    *event_roots.lock().unwrap() = current_roots;
-                    on_change(event);
+        run_watch_worker(
+            &rx,
+            ROOT_EXISTENCE_POLL,
+            initial_roots,
+            || root_existence_snapshot(&spec),
+            |event| {
+                let current_roots = source_watch_roots(&spec);
+                if let Err(error) = reconcile_source_watches(
+                    &mut worker_debouncer.lock().unwrap(),
+                    &current_roots,
+                    &mut watched,
+                ) {
+                    on_change(SourceWatchEvent::Error(error));
                 }
-            }
-        }
+                *event_roots.lock().unwrap() = current_roots;
+                on_change(event);
+            },
+        );
     });
     Ok(SourceWatchHandle {
         debouncer: Some(Box::new(debouncer)),
@@ -1603,4 +1646,40 @@ fn reconcile_source_watches(
         watched.insert(path, mode);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_check_fires_while_events_keep_arriving() {
+        let (tx, rx) = mpsc::channel();
+        let queue_event = |tx: &mpsc::Sender<WatchMessage>| {
+            let error = GenerateError::InvalidConfig("queued".into());
+            tx.send(WatchMessage::Event(SourceWatchEvent::Error(error)))
+                .unwrap();
+        };
+        queue_event(&tx);
+        let started = Instant::now();
+        let mut checked = false;
+        run_watch_worker(
+            &rx,
+            Duration::from_millis(20),
+            false,
+            || true,
+            |event| match event {
+                // Each queued event queues the next, so the receive never times out.
+                SourceWatchEvent::Error(_) if started.elapsed() < Duration::from_secs(5) => {
+                    queue_event(&tx)
+                }
+                SourceWatchEvent::Error(_) => tx.send(WatchMessage::Stop).unwrap(),
+                SourceWatchEvent::Changed => {
+                    checked = true;
+                    tx.send(WatchMessage::Stop).unwrap();
+                }
+            },
+        );
+        assert!(checked, "steady events starved the root check");
+    }
 }
