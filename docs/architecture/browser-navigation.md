@@ -60,7 +60,7 @@ pnpm run test:browser-navigation
 CI strictly installs the pinned Chromium package, runs a separate best-effort
 `playwright install-deps chromium` step for Ubuntu system packages, and then
 runs this command in its own ten-minute step, which must launch Chromium and
-pass. `pnpm b4push` runs the same browser step as its tenth step and fails it
+pass. `pnpm b4push` runs the same browser step and fails it
 when Chromium is not installed locally. The harness preflight also checks the
 runtime source allowlist boundary, narrow Tauri capabilities, command catalog,
 Playwright/lockfile pin, and the absence of any consumer zudo-doc patch.
@@ -79,5 +79,5 @@ unpatched; the contract is recorded in
 [`zudo-doc-find-search-patch.md`](zudo-doc-find-search-patch.md). Do not reach
 into package internals from the browser harness.
 
-The macOS host acceptance items and their honest run/pending marker are listed
-in [`macos-browser-navigation.md`](macos-browser-navigation.md).
+The manual macOS host acceptance items are listed in
+[`macos-browser-navigation.md`](macos-browser-navigation.md).
