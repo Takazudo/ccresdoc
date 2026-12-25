@@ -924,20 +924,41 @@ fn stop_process_group_at_exit(process_group_id: i32, term_first: bool) -> bool {
             return true;
         }
     }
-    // On macOS one group KILL can miss a member that is being forked at that
-    // moment, so repeat it for as long as the group exists.
+    repeat_group_kill(
+        GROUP_KILL_BUDGET,
+        || {
+            if process_group_exists(process_group_id) {
+                // SAFETY: the group is still allocated, so the stored PGID still
+                // names this exact owned group rather than a recycled identifier.
+                let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
+            }
+        },
+        || wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(25)),
+    )
+}
+
+#[cfg(unix)]
+const GROUP_KILL_BUDGET: Duration = Duration::from_millis(1000);
+
+/// On macOS one group KILL usually misses a member that is being forked at that
+/// moment, so repeat it until the group is gone or `budget` is spent. On a
+/// starved machine one short wait can spend the whole budget, so a KILL always
+/// follows the last wait: every group gets at least two.
+#[cfg(unix)]
+fn repeat_group_kill(
+    budget: Duration,
+    mut kill: impl FnMut(),
+    mut wait_gone: impl FnMut() -> bool,
+) -> bool {
     let start = Instant::now();
     loop {
-        if process_group_exists(process_group_id) {
-            // SAFETY: the group is still allocated, so the stored PGID still
-            // names this exact owned group rather than a recycled identifier.
-            let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
-        }
-        if wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(25)) {
+        kill();
+        if wait_gone() {
             return true;
         }
-        if start.elapsed() >= Duration::from_millis(1000) {
-            return false;
+        if start.elapsed() >= budget {
+            kill();
+            return wait_gone();
         }
     }
 }
@@ -1229,27 +1250,24 @@ fn wait_owned_process_group_gone(
     }
 }
 
-/// Repeats KILL for up to 1 s: on macOS one group KILL can miss a member that
-/// is being forked at that moment.
 #[cfg(unix)]
 fn kill_owned_process_group(child: &mut Child, process_group_id: i32, log_path: &str) -> bool {
-    let start = Instant::now();
-    loop {
-        if process_group_exists(process_group_id) {
-            signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
-        }
-        if wait_owned_process_group_gone(
-            child,
-            process_group_id,
-            Duration::from_millis(25),
-            Duration::from_millis(5),
-        ) {
-            return true;
-        }
-        if start.elapsed() >= Duration::from_millis(1000) {
-            return false;
-        }
-    }
+    repeat_group_kill(
+        GROUP_KILL_BUDGET,
+        || {
+            if process_group_exists(process_group_id) {
+                signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
+            }
+        },
+        || {
+            wait_owned_process_group_gone(
+                child,
+                process_group_id,
+                Duration::from_millis(25),
+                Duration::from_millis(5),
+            )
+        },
+    )
 }
 
 fn kill_sidecar(sidecar: &mut Sidecar, log_path: &str) {
@@ -3348,6 +3366,20 @@ while :; do sleep 1; done
     }
 
     #[cfg(unix)]
+    fn describe_process_group(process_group_id: i32) -> String {
+        let output = Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,pgid=,stat=,etime=,command="])
+            .output()
+            .unwrap();
+        let wanted = process_group_id.to_string();
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.split_whitespace().nth(2) == Some(wanted.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[cfg(unix)]
     struct TerminationRun {
         code: Option<i32>,
         elapsed: Duration,
@@ -3355,8 +3387,16 @@ while :; do sleep 1; done
         got_term: bool,
     }
 
+    /// The fork-heavy KILL test starves the timed runs on a small CI runner, so
+    /// these tests take turns.
+    #[cfg(unix)]
+    static PROCESS_STOP_TESTS: Mutex<()> = Mutex::new(());
+
     #[cfg(unix)]
     fn run_termination(mode: &str, script: &str, signals: &[i32]) -> TerminationRun {
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         struct Cleanup {
             helper: Child,
             pgid: Option<i32>,
@@ -3411,14 +3451,17 @@ while :; do sleep 1; done
             }
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: the host outlived the bound"
+                "{mode}: the host outlived the bound; group {pgid}:\n{}\nhost log:\n{}",
+                describe_process_group(pgid),
+                std::fs::read_to_string(dir.path().join("host.log")).unwrap_or_default()
             );
             thread::sleep(Duration::from_millis(10));
         };
         while process_group_exists(pgid) {
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: sidecar group {pgid} outlived the bound"
+                "{mode}: sidecar group {pgid} outlived the bound:\n{}",
+                describe_process_group(pgid)
             );
             thread::sleep(Duration::from_millis(10));
         }
@@ -3507,35 +3550,83 @@ while :; do sleep 1; done
         run_termination("exit-hook-running", STUBBORN_SIDECAR, &[libc::SIGTERM]);
     }
 
+    /// A group whose leader is forking when this returns, at a different point
+    /// for each attempt.
+    #[cfg(unix)]
+    fn spawn_forking_group(attempt: u64) -> (Child, i32) {
+        use std::os::unix::process::CommandExt;
+
+        let child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "n=0; while [ $n -lt 60 ]; do sleep 30 & n=$((n+1)); done; wait",
+            ])
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pgid = i32::try_from(child.id()).unwrap();
+        thread::sleep(Duration::from_micros(20_000 + attempt * 500));
+        (child, pgid)
+    }
+
+    /// A starved machine can take over 1 s to finish a killed process. A member
+    /// that KILL missed would keep running its 30 s sleep, so the group must be
+    /// gone well before that, with no further signal.
+    #[cfg(unix)]
+    fn assert_no_member_was_missed(attempt: u64, pgid: i32) {
+        let returned = Instant::now();
+        while process_group_exists(pgid) {
+            if returned.elapsed() >= Duration::from_secs(10) {
+                let survivors = describe_process_group(pgid);
+                // SAFETY: the group this test created, still allocated.
+                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                panic!("attempt {attempt}: KILL missed a member of {pgid}:\n{survivors}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn group_kill_reaches_members_forked_while_it_is_sent() {
-        use std::os::unix::process::CommandExt;
-
-        for attempt in 0..60u64 {
-            let mut child = Command::new("/bin/sh")
-                .args([
-                    "-c",
-                    "n=0; while [ $n -lt 60 ]; do sleep 30 & n=$((n+1)); done; wait",
-                ])
-                .process_group(0)
-                .spawn()
-                .unwrap();
-            let pgid = i32::try_from(child.id()).unwrap();
-            // Land inside the fork loop, at a different point each time.
-            thread::sleep(Duration::from_micros(20_000 + attempt * 500));
-            let stopped = if attempt % 2 == 0 {
-                stop_process_group_at_exit(pgid, false)
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for attempt in 0..60 {
+            let (mut child, pgid) = spawn_forking_group(attempt);
+            if attempt % 2 == 0 {
+                stop_process_group_at_exit(pgid, false);
             } else {
-                kill_owned_process_group(&mut child, pgid, "")
-            };
-            if !stopped {
-                // SAFETY: the group this test created, reported as still alive.
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                kill_owned_process_group(&mut child, pgid, "");
             }
             // Already reaped by the call above; this only settles the handle.
             let _ = child.wait();
-            assert!(stopped, "attempt {attempt}: a group member survived");
+            assert_no_member_was_missed(attempt, pgid);
+        }
+    }
+
+    /// A zero budget stands in for a starved caller whose first wait used it up.
+    #[cfg(unix)]
+    #[test]
+    fn group_kill_is_repeated_even_when_the_first_wait_spends_the_budget() {
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for attempt in 0..20 {
+            let (mut child, pgid) = spawn_forking_group(attempt);
+            repeat_group_kill(
+                Duration::ZERO,
+                || {
+                    if process_group_exists(pgid) {
+                        // SAFETY: the group this test created, still allocated.
+                        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                    }
+                },
+                || wait_process_group_gone_at_exit(pgid, Duration::from_millis(25)),
+            );
+            let _ = child.wait();
+            assert_no_member_was_missed(attempt, pgid);
         }
     }
 
