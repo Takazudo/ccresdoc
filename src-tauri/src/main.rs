@@ -3348,6 +3348,20 @@ while :; do sleep 1; done
     }
 
     #[cfg(unix)]
+    fn describe_process_group(process_group_id: i32) -> String {
+        let output = Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,pgid=,stat=,etime=,command="])
+            .output()
+            .unwrap();
+        let wanted = process_group_id.to_string();
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.split_whitespace().nth(2) == Some(wanted.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[cfg(unix)]
     struct TerminationRun {
         code: Option<i32>,
         elapsed: Duration,
@@ -3411,14 +3425,17 @@ while :; do sleep 1; done
             }
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: the host outlived the bound"
+                "{mode}: the host outlived the bound; group {pgid}:\n{}\nhost log:\n{}",
+                describe_process_group(pgid),
+                std::fs::read_to_string(dir.path().join("host.log")).unwrap_or_default()
             );
             thread::sleep(Duration::from_millis(10));
         };
         while process_group_exists(pgid) {
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: sidecar group {pgid} outlived the bound"
+                "{mode}: sidecar group {pgid} outlived the bound:\n{}",
+                describe_process_group(pgid)
             );
             thread::sleep(Duration::from_millis(10));
         }
@@ -3524,18 +3541,25 @@ while :; do sleep 1; done
             let pgid = i32::try_from(child.id()).unwrap();
             // Land inside the fork loop, at a different point each time.
             thread::sleep(Duration::from_micros(20_000 + attempt * 500));
+            let started = Instant::now();
             let stopped = if attempt % 2 == 0 {
                 stop_process_group_at_exit(pgid, false)
             } else {
                 kill_owned_process_group(&mut child, pgid, "")
             };
+            let took = started.elapsed();
+            let survivors = (!stopped).then(|| describe_process_group(pgid));
             if !stopped {
                 // SAFETY: the group this test created, reported as still alive.
                 unsafe { libc::kill(-pgid, libc::SIGKILL) };
             }
             // Already reaped by the call above; this only settles the handle.
             let _ = child.wait();
-            assert!(stopped, "attempt {attempt}: a group member survived");
+            assert!(
+                stopped,
+                "attempt {attempt}: group {pgid} still exists after {took:?}:\n{}",
+                survivors.unwrap_or_default()
+            );
         }
     }
 
