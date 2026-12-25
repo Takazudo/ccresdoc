@@ -32,6 +32,12 @@ copies `Resources/runtime-workspace/app/` to `<app_data_dir>/app-workspace/`.
   (TERM, then KILL) and waits for the group, not just the leader or the port.
 - A process-exit hook repeats the bounded group shutdown because AppKit's
   Apple-event quit path can bypass Tauri run events.
+- `SIGTERM` and `SIGINT` to the host request the normal Quit path (exit code 0).
+  If teardown has not begun 1.5 s after the signal, or has not finished after
+  3 s, the signal thread stops the recorded group itself and calls `_exit` with
+  128 + signal. It must never call `exit`: the process-exit hook waits on the
+  ownership lock that thread holds. The whole forced path must stay inside the
+  5 s bound of `scripts/test-macos-lifecycle.sh`.
 - Never discover or kill processes by port. A foreign listener on the preferred
   port stays alive; the runtime picks a fallback (or reports it in strict mode).
 - Every launch and Retry bumps the runtime generation; a superseded launch must

@@ -271,6 +271,23 @@ test("Accessibility scripts look up the probe-owned process with an explicit ele
   }
 });
 
+test("Settings helper presses Save exactly once, outside any loop", () => {
+  // A second press would hide Settings dropping one made during validation.
+  const script = readFileSync(resolve(root, "scripts/assert-app-settings-port.applescript"), "utf8");
+  let handler = "";
+  let loopDepth = 0;
+  const presses = [];
+  for (const line of script.split("\n").map((raw) => raw.replace(/--.*$/, "").trim())) {
+    handler = line.match(/^on (?!error\b)(\w+)/)?.[1] ?? handler;
+    if (/^repeat\b/.test(line)) loopDepth += 1;
+    if (/^end repeat\b/.test(line)) loopDepth -= 1;
+    for (const _ of line.matchAll(/AXPress|\bclick\b|\bkey code\b|\bkeystroke return\b/g)) {
+      presses.push({ line, handler, loopDepth });
+    }
+  }
+  assert.deepEqual(presses, [{ line: 'perform action "AXPress" of saveButton', handler: "run", loopDepth: 0 }]);
+});
+
 test("Accessibility scripts match the shipped find-bar and appearance-dialog labels", () => {
   const search = readFileSync(resolve(root, "scripts/assert-app-search.applescript"), "utf8");
   const findBar = readFileSync(resolve(root, "app/src/browser-chrome/find-in-page/find-bar.js"), "utf8");
@@ -285,4 +302,48 @@ test("Accessibility scripts match the shipped find-bar and appearance-dialog lab
   assert.match(theme, /"AXRadioButton", modeName/);
   assert.match(theme, /"AXButton", "Close"/);
   assert.match(theme, /enabled of \(my trigger_of\(toggleSlot\)\)/);
+});
+
+test("launch measurement rejects usage errors and exits 77 on an unsupported host", (t) => {
+  const path = sandbox(t);
+  const app = join(path, "CCResDoc.app");
+  mkdirSync(app);
+  const bin = join(path, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+  const run = (args, env = {}) => spawnSync("bash", ["scripts/measure-macos-launch.sh", ...args], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env },
+  });
+  for (const args of [[], ["--bundle"], [app], ["--bundle", app, "0"], ["--bundle", app, "three"], ["--bundle", app, "1", "extra"]]) {
+    const result = run(args);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.match(result.stderr, /^Usage: /);
+  }
+  assert.equal(run(["--bundle", app], { CCRESDOC_MEASURE_TIMEOUT_S: "soon" }).status, 2);
+  for (const target of ["CCResDoc.app", join(path, "Missing.app")]) {
+    const result = run(["--bundle", target]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /absolute path to a fresh CCResDoc.app/);
+  }
+  assert.equal(run(["--help"]).status, 0);
+  const unsupported = run(["--bundle", app]);
+  assert.equal(unsupported.status, 77);
+  assert.match(unsupported.stderr, /SKIP launch measurement/);
+});
+
+test("launch measurement summarizes each phase and names the slowest one", async () => {
+  const { summarize } = await import("./lib/launch-sampler.mjs");
+  const run = (pair, page) => ({
+    mode: "cold",
+    pair,
+    launchedAt: 1000,
+    at: { host_detected: 1100, workspace: 1400, sidecar_spawned: 1500, port_listening: 1600, page_served: page },
+  });
+  const { cold, warm } = summarize([run(1, 9000), run(2, 5000), run(3, 6000)]);
+  assert.equal(warm, undefined);
+  assert.deepEqual(cold.phase_ms.page_served, { median: 4400, min: 3400, max: 7400 });
+  assert.equal(cold.since_launch_ms.page_served.median, 5000);
+  assert.equal(cold.slowest_phase, "page_served");
 });
