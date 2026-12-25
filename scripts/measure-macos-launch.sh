@@ -4,6 +4,8 @@ set -euo pipefail
 # Cold and warm launch timing for a packaged bundle (macOS arm64). Each pair is
 # a launch with a fresh temporary HOME (the app copies its workspace), a normal
 # quit, then a launch with the same HOME (the copy is skipped).
+# CCRESDOC_MEASURE_TIMEOUT_S bounds each launch (default 300);
+# CCRESDOC_EVIDENCE_DIR keeps the host and process logs.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 source "$SCRIPT_DIR/lib/macos-probe.sh"
