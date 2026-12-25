@@ -277,11 +277,15 @@ It runs `cold-quit`, `cold-cancel` (main-window close), `rebuild-quit` (Quit
 while a Settings port change recompiles), `supersede` (two Settings applies
 back to back), `refresh-cancel` (Command-R once generation 1 has started rebuilding
 an edited source: the host must log that rebuild as withdrawn, and the new
-generation serves the edit) and `watchers` (issue #175: simultaneous Claude Code and Codex
+generation serves the edit), `watchers` (issue #175: simultaneous Claude Code and Codex
 source edits publish under one generation marker, and after a Settings
-restart no superseded watcher publishes) with a foreign process and listener alive throughout and Node as
+restart no superseded watcher publishes), and `host-term` and `host-int` (issue
+#348: a direct SIGTERM or SIGINT to the ready host PID alone, never to the
+sidecar group; the host must stop its own group and release the port) with a foreign process and listener alive throughout and Node as
 a failing sentinel. It records PID, PPID and PGID tables and teardown times,
-and requires every owned group to exit within 5 s.
+and requires every owned group to exit within 5 s. Those two scenarios signal a
+responsive app. The forced exit of a hung app is covered by the
+`termination_` subprocess tests in `cargo test -p ccresdoc`.
 
 ## Build once and verify the retained bundle on Mac
 
@@ -349,6 +353,18 @@ probe cover different parts of the contract. The bounded macOS smoke leaves
 the broader [native browser-navigation checklist](macos-browser-navigation.md),
 historical viewport walkthrough, and cold-compilation cancellation matrix
 pending until their respective acceptance records are complete.
+
+To time cold and warm launches of the same retained bundle, run nothing else
+heavy and keep port 4892 free:
+
+```bash
+bash scripts/measure-macos-launch.sh --bundle "$app_path"
+```
+
+Each of the three default pairs launches with a fresh temporary `HOME` (the app
+copies its workspace), quits, and launches again with that `HOME` (the copy is
+skipped). The output is a per-phase table and JSON. It does not clear the macOS
+disk cache, include Gatekeeper's first-open check, or time the WebView render.
 
 ## Residual visual handoff
 
