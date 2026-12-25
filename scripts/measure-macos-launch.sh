@@ -41,6 +41,8 @@ if ! port_free; then
   exit 77
 fi
 
+if [[ -n "${CCRESDOC_EVIDENCE_DIR:-}" ]]; then mkdir -p "$CCRESDOC_EVIDENCE_DIR"; fi
+
 SAMPLER_PID=""
 PROBE_DIR=""
 RESULT_DIR=""

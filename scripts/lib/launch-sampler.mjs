@@ -169,6 +169,8 @@ async function sample(options) {
     if (at.port_listening && !at.page_served && !pageBusy) void tryPages();
     await new Promise((done) => setTimeout(done, Math.max(0, INTERVAL_MS - (Date.now() - tick))));
   }
+  // The pages can answer between ticks, after zfb logged its last stage.
+  readLog();
   const cpu = process.cpuUsage(cpuStart);
   gaps.sort((a, b) => a - b);
   writeFileSync(out, `${JSON.stringify({
