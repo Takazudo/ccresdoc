@@ -15,150 +15,28 @@ permissions:
   contents: read
 
 jobs:
-  frontend:
-    name: Frontend published-toolchain gates
+  sse:
+    name: SSE probe
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The app intentionally consumes the npm-published native zfb package.
-      # No private sibling checkout or local upstream build is required.
-      # Version comes from the root package.json packageManager field.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.0
-          cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      # The runtime-content probe publishes revisions through the host's
-      # Tauri-free Rust publication path (runtime-content-driver example).
-      - uses: dtolnay/rust-toolchain@stable # pinned-by-policy exception: dtolnay/rust-toolchain is tag-versioned; no stable commit SHA convention exists for this action
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-
-      - name: Release flow contract tests
-        run: pnpm run test:release-contract && pnpm run test:release-publication && pnpm run test:release-flow
-
-      - name: Browser navigation repository contracts
-        run: pnpm run test:browser-navigation-contract
-
-      - name: Dependency contract negative tests
-        run: pnpm run test:dependency-contract
-
-      - name: Browser harness helpers
-        run: pnpm run test:browser-harness
-
-      - name: Packaged smoke portable contracts
-        run: node --test scripts/macos-acceptance.test.mjs
-
-      - name: Install app dependencies (frozen)
-        run: pnpm --dir app install --frozen-lockfile
-
-      - name: Validate package and installed-tree pins
-        run: pnpm --dir app run validate:dependencies
-
-      - name: Admitted package facts (npm integrity and native-binary digests)
-        run: pnpm run check:package-facts
-
-      - name: Strict TypeScript
-        run: pnpm --dir app run typecheck
-
-      - name: zfb check
-        run: pnpm --dir app run check:zfb
-
-      - name: Frontend tests
-        run: pnpm --dir app run test:run
-
-      - name: Settings Node tests
-        run: pnpm --dir app run test:settings
-
-      - name: Install pinned Playwright Chromium
-        run: pnpm --dir app exec playwright install chromium
-
-      # The runner images already carry Chromium's system libraries; apt adds
-      # only fonts here. An archive outage must not block the run: the browser
-      # suite below still fails if Chromium cannot actually launch.
-      - name: Install Chromium system dependencies (best effort)
-        run: |
-          if ! pnpm --dir app exec playwright install-deps chromium; then
-            echo "::warning::playwright install-deps failed; continuing with the runner image's libraries"
-          fi
-
-      - name: Browser navigation actual-key confirmation
-        timeout-minutes: 10
-        run: pnpm run test:browser-navigation
-
-      # Starts the native carrier (not the Node .bin wrapper) on the authored
-      # port before app/dist exists, so the dev server has no stale boot seed.
-      - name: Search shortcut confirmation (Chromium, native zfb dev)
-        timeout-minutes: 5
-        run: |
-          (cd app && exec ./node_modules/@takazudo/zfb-linux-x64-gnu/zfb dev --port 4892) > "$RUNNER_TEMP/zfb-dev.log" 2>&1 &
-          dev_pid=$!
-          trap 'kill "$dev_pid" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 90); do
-            if curl -sf -o /dev/null http://127.0.0.1:4892/docs/; then break; fi
-            if ! kill -0 "$dev_pid" 2>/dev/null; then cat "$RUNNER_TEMP/zfb-dev.log"; exit 1; fi
-            sleep 1
+      - run: |
+          f=0
+          for i in $(seq 1 60); do
+            node --test scripts/browser-harness.test.mjs > out.log 2>&1 || { f=$((f+1)); echo "run $i"; grep -m3 -E "^✖|elapsed " out.log; }
           done
-          pnpm run test:search-shortcuts || { cat "$RUNNER_TEMP/zfb-dev.log"; exit 1; }
-
-      - name: Native zfb build
-        run: pnpm --dir app exec zfb build
-
-      - name: Pruned runtime workspace lifecycle
-        run: pnpm run probe:runtime-package
-
-      # Unlike Chromium, WebKit needs libraries the runner image lacks, so this
-      # install is required rather than best effort.
-      - name: Install pinned Playwright WebKit and its system dependencies
-        run: pnpm --dir app exec playwright install --with-deps webkit
-
-      # The probe stages its own temporary copy of the runtime workspace.
-      - name: Hydration readiness confirmation (WebKit, staged runtime)
-        timeout-minutes: 5
-        run: pnpm run test:hydration-readiness
-
-      - name: Runtime content publication on one native zfb dev
-        run: pnpm run probe:runtime-content
-
-  checks:
-    name: Rust checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: dtolnay/rust-toolchain@stable # pinned-by-policy exception: dtolnay/rust-toolchain is tag-versioned; no stable commit SHA convention exists for this action
-        with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-
-      - name: cargo fmt --check
-        run: cargo fmt --check
-
-      # Exclude the src-tauri crate (`ccresdoc`) from Linux CI: tauri v2 pulls
-      # in webkit2gtk / gtk3 system libs that aren't on ubuntu-latest by default.
-      # Its clippy and unit tests run in the host-macos job below; the packaged
-      # app is still verified on a Mac with `cargo tauri build`.
-      # `ccresdoc-claude-md` (the selected-resource MDX generator + watcher) and
-      # `ccresdoc-host-domain` (a Tauri-free build of the host's settings,
-      # appearance and runtime-policy modules) are pure Rust and run cleanly on
-      # any platform.
-      - name: cargo clippy --workspace --exclude ccresdoc --all-targets
-        run: cargo clippy --workspace --exclude ccresdoc --all-targets -- -D warnings
-
-      - name: cargo test --workspace --exclude ccresdoc
-        run: cargo test --workspace --exclude ccresdoc
+          echo "SSE failed=$f of 60"
 
   host-macos:
     name: Host crate (macOS arm64)
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -177,8 +55,12 @@ jobs:
       - name: Placeholder for the staged runtime workspace
         run: mkdir -p src-tauri/runtime-workspace && touch src-tauri/runtime-workspace/.ci-placeholder
 
-      - name: cargo clippy -p ccresdoc --all-targets
-        run: cargo clippy -p ccresdoc --all-targets -- -D warnings
-
-      - name: cargo test -p ccresdoc
-        run: cargo test -p ccresdoc
+      - run: |
+          cargo test -p ccresdoc --no-run
+          f=0
+          for i in $(seq 1 14); do
+            rm -f /tmp/probe-exit.log
+            cargo test -p ccresdoc > out.log 2>&1 || { f=$((f+1)); echo "::group::run $i failed"; sed -n '/^failures:/,$p' out.log; cat /tmp/probe-exit.log; echo "::endgroup::"; }
+            uptime
+          done
+          echo "HOST failed=$f of 14"

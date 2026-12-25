@@ -301,7 +301,7 @@ fn log_to(path: &str, msg: &str) {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs();
+            .as_millis();
         let _ = writeln!(f, "[{secs}] {msg}");
     }
 }
@@ -725,6 +725,7 @@ fn spawn_zfb_dev(
         return Err("refusing to start zfb dev while process exit is in progress".to_string());
     }
 
+    log_to(log_path, "PROBE before spawn");
     let mut child = cmd.spawn().map_err(|e| {
         log_to(log_path, &format!("spawn_zfb_dev: spawn failed: {e}"));
         format!("failed to spawn zfb dev in {}: {e}", workspace.display())
@@ -1156,7 +1157,9 @@ fn route_termination_signal(
 /// spawn behind it. `_exit` skips the `atexit` hook, which waits on that lock.
 #[cfg(unix)]
 fn force_termination(signal: i32, teardown_began: bool, log_path: &str) -> ! {
+    log_to(log_path, "PROBE forced path start");
     let ownership_transition = lock_ownership_transition_within(FORCED_EXIT_LOCK_WAIT);
+    log_to(log_path, "PROBE lock wait done");
     let process_group_id = mark_sidecar_ownership_exiting();
     // Teardown that already began has sent TERM; do not grant a second grace.
     let stopped = process_group_id.map(|id| stop_process_group_at_exit(id, !teardown_began));
@@ -1186,6 +1189,10 @@ fn force_termination(signal: i32, teardown_began: bool, log_path: &str) -> ! {
         let _ = logged.send(());
     });
     let _ = wait_logged.recv_timeout(FORCED_EXIT_LOG_WAIT);
+    log_to(
+        "/tmp/probe-exit.log",
+        &format!("PROBE pid {} before _exit", std::process::id()),
+    );
     // SAFETY: `_exit` ends the process immediately and has no preconditions.
     unsafe { libc::_exit(128 + signal) }
 }
@@ -3425,8 +3432,21 @@ while :; do sleep 1; done
             }
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: the host outlived the bound; group {pgid}:\n{}\nhost log:\n{}",
+                "{mode}: the host outlived the bound; now {:?}; helper {}; group {pgid}:\n{}\nps: {}\nhost log:\n{}",
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis(),
+                run.helper.id(),
                 describe_process_group(pgid),
+                String::from_utf8_lossy(
+                    &Command::new("/bin/ps")
+                        .args(["-axo", "pid=,ppid=,pgid=,stat=,etime=,wchan=,command="])
+                        .output()
+                        .unwrap()
+                        .stdout
+                )
+                .lines()
+                .filter(|l| l.contains("ccresdoc") || l.contains("fake-zfb"))
+                .collect::<Vec<_>>()
+                .join("\n"),
                 std::fs::read_to_string(dir.path().join("host.log")).unwrap_or_default()
             );
             thread::sleep(Duration::from_millis(10));

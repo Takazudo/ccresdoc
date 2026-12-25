@@ -151,7 +151,7 @@ test("falls back to SSE quiet when x-zfb-dev-generation is absent", async () => 
   setTimeout(() => zfb.emit("css"), 150);
   const result = await waitForDevSettled(zfb.baseUrl, { ...fast, timeoutMs: 5000 });
   assert.equal(result.generation, null);
-  assert(result.elapsedMs >= 150 + fast.quietMs);
+  assert(result.elapsedMs >= 150 + fast.quietMs, `elapsed ${result.elapsedMs} ${JSON.stringify(result.diagnostics)}`);
   assert(result.diagnostics.fallbacks.some((note) => note.includes("x-zfb-dev-generation absent")));
 });
 
@@ -161,7 +161,7 @@ test("an SSE disconnect resubscribes and restarts the window", async () => {
   const result = await waitForDevSettled(zfb.baseUrl, { ...fast, timeoutMs: 5000 });
   assert.equal(result.diagnostics.resubscribes, 1);
   assert.equal(zfb.state.sseConnections, 2);
-  assert(result.elapsedMs >= 150 + fast.quietMs);
+  assert(result.elapsedMs >= 150 + fast.quietMs, `elapsed ${result.elapsedMs} ${JSON.stringify(result.diagnostics)}`);
   await waitFor(() => zfb.openSseClients() === 0);
 });
 
