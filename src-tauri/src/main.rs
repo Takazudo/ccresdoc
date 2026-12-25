@@ -3369,8 +3369,16 @@ while :; do sleep 1; done
         got_term: bool,
     }
 
+    /// The fork-heavy KILL test starves the timed runs on a small CI runner, so
+    /// these tests take turns.
+    #[cfg(unix)]
+    static PROCESS_STOP_TESTS: Mutex<()> = Mutex::new(());
+
     #[cfg(unix)]
     fn run_termination(mode: &str, script: &str, signals: &[i32]) -> TerminationRun {
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         struct Cleanup {
             helper: Child,
             pgid: Option<i32>,
@@ -3529,6 +3537,9 @@ while :; do sleep 1; done
     fn group_kill_reaches_members_forked_while_it_is_sent() {
         use std::os::unix::process::CommandExt;
 
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for attempt in 0..60u64 {
             let mut child = Command::new("/bin/sh")
                 .args([
@@ -3541,25 +3552,26 @@ while :; do sleep 1; done
             let pgid = i32::try_from(child.id()).unwrap();
             // Land inside the fork loop, at a different point each time.
             thread::sleep(Duration::from_micros(20_000 + attempt * 500));
-            let started = Instant::now();
-            let stopped = if attempt % 2 == 0 {
-                stop_process_group_at_exit(pgid, false)
+            if attempt % 2 == 0 {
+                stop_process_group_at_exit(pgid, false);
             } else {
-                kill_owned_process_group(&mut child, pgid, "")
-            };
-            let took = started.elapsed();
-            let survivors = (!stopped).then(|| describe_process_group(pgid));
-            if !stopped {
-                // SAFETY: the group this test created, reported as still alive.
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                kill_owned_process_group(&mut child, pgid, "");
             }
             // Already reaped by the call above; this only settles the handle.
             let _ = child.wait();
-            assert!(
-                stopped,
-                "attempt {attempt}: group {pgid} still exists after {took:?}:\n{}",
-                survivors.unwrap_or_default()
-            );
+            // A starved machine can take over 1 s to finish a killed process. A
+            // member that KILL missed would keep running its 30 s sleep, so it
+            // must be gone well before that, with no further signal.
+            let returned = Instant::now();
+            while process_group_exists(pgid) {
+                if returned.elapsed() >= Duration::from_secs(10) {
+                    let survivors = describe_process_group(pgid);
+                    // SAFETY: the group this test created, still allocated.
+                    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                    panic!("attempt {attempt}: KILL missed a member of {pgid}:\n{survivors}");
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 
