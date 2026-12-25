@@ -148,20 +148,30 @@ test("falls back when /__zfb/ready is 404", async () => {
 
 test("falls back to SSE quiet when x-zfb-dev-generation is absent", async () => {
   const zfb = await startFakeZfb({ generation: null });
-  setTimeout(() => zfb.emit("css"), 150);
+  let disturbedAt;
+  setTimeout(() => {
+    disturbedAt = Date.now();
+    zfb.emit("css");
+  }, 150);
   const result = await waitForDevSettled(zfb.baseUrl, { ...fast, timeoutMs: 5000 });
+  const settledAt = Date.now();
   assert.equal(result.generation, null);
-  assert(result.elapsedMs >= 150 + fast.quietMs, `elapsed ${result.elapsedMs} ${JSON.stringify(result.diagnostics)}`);
+  assert(settledAt - disturbedAt >= fast.quietMs, `settled ${settledAt - disturbedAt} ms after the disturbance`);
   assert(result.diagnostics.fallbacks.some((note) => note.includes("x-zfb-dev-generation absent")));
 });
 
 test("an SSE disconnect resubscribes and restarts the window", async () => {
   const zfb = await startFakeZfb();
-  setTimeout(() => zfb.dropSse(), 150);
+  let disturbedAt;
+  setTimeout(() => {
+    disturbedAt = Date.now();
+    zfb.dropSse();
+  }, 150);
   const result = await waitForDevSettled(zfb.baseUrl, { ...fast, timeoutMs: 5000 });
+  const settledAt = Date.now();
   assert.equal(result.diagnostics.resubscribes, 1);
   assert.equal(zfb.state.sseConnections, 2);
-  assert(result.elapsedMs >= 150 + fast.quietMs, `elapsed ${result.elapsedMs} ${JSON.stringify(result.diagnostics)}`);
+  assert(settledAt - disturbedAt >= fast.quietMs, `settled ${settledAt - disturbedAt} ms after the disturbance`);
   await waitFor(() => zfb.openSseClients() === 0);
 });
 

@@ -301,7 +301,7 @@ fn log_to(path: &str, msg: &str) {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_millis();
+            .as_secs();
         let _ = writeln!(f, "[{secs}] {msg}");
     }
 }
@@ -725,7 +725,6 @@ fn spawn_zfb_dev(
         return Err("refusing to start zfb dev while process exit is in progress".to_string());
     }
 
-    log_to(log_path, "PROBE before spawn");
     let mut child = cmd.spawn().map_err(|e| {
         log_to(log_path, &format!("spawn_zfb_dev: spawn failed: {e}"));
         format!("failed to spawn zfb dev in {}: {e}", workspace.display())
@@ -1157,9 +1156,7 @@ fn route_termination_signal(
 /// spawn behind it. `_exit` skips the `atexit` hook, which waits on that lock.
 #[cfg(unix)]
 fn force_termination(signal: i32, teardown_began: bool, log_path: &str) -> ! {
-    log_to(log_path, "PROBE forced path start");
     let ownership_transition = lock_ownership_transition_within(FORCED_EXIT_LOCK_WAIT);
-    log_to(log_path, "PROBE lock wait done");
     let process_group_id = mark_sidecar_ownership_exiting();
     // Teardown that already began has sent TERM; do not grant a second grace.
     let stopped = process_group_id.map(|id| stop_process_group_at_exit(id, !teardown_began));
@@ -1189,10 +1186,6 @@ fn force_termination(signal: i32, teardown_began: bool, log_path: &str) -> ! {
         let _ = logged.send(());
     });
     let _ = wait_logged.recv_timeout(FORCED_EXIT_LOG_WAIT);
-    log_to(
-        "/tmp/probe-exit.log",
-        &format!("PROBE pid {} before _exit", std::process::id()),
-    );
     // SAFETY: `_exit` ends the process immediately and has no preconditions.
     unsafe { libc::_exit(128 + signal) }
 }
@@ -3376,8 +3369,16 @@ while :; do sleep 1; done
         got_term: bool,
     }
 
+    /// The fork-heavy KILL test starves the timed runs on a small CI runner, so
+    /// these tests take turns.
+    #[cfg(unix)]
+    static PROCESS_STOP_TESTS: Mutex<()> = Mutex::new(());
+
     #[cfg(unix)]
     fn run_termination(mode: &str, script: &str, signals: &[i32]) -> TerminationRun {
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         struct Cleanup {
             helper: Child,
             pgid: Option<i32>,
@@ -3432,21 +3433,8 @@ while :; do sleep 1; done
             }
             assert!(
                 started.elapsed() < TERMINATION_BOUND,
-                "{mode}: the host outlived the bound; now {:?}; helper {}; group {pgid}:\n{}\nps: {}\nhost log:\n{}",
-                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis(),
-                run.helper.id(),
+                "{mode}: the host outlived the bound; group {pgid}:\n{}\nhost log:\n{}",
                 describe_process_group(pgid),
-                String::from_utf8_lossy(
-                    &Command::new("/bin/ps")
-                        .args(["-axo", "pid=,ppid=,pgid=,stat=,etime=,wchan=,command="])
-                        .output()
-                        .unwrap()
-                        .stdout
-                )
-                .lines()
-                .filter(|l| l.contains("ccresdoc") || l.contains("fake-zfb"))
-                .collect::<Vec<_>>()
-                .join("\n"),
                 std::fs::read_to_string(dir.path().join("host.log")).unwrap_or_default()
             );
             thread::sleep(Duration::from_millis(10));
@@ -3549,6 +3537,9 @@ while :; do sleep 1; done
     fn group_kill_reaches_members_forked_while_it_is_sent() {
         use std::os::unix::process::CommandExt;
 
+        let _turn = PROCESS_STOP_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for attempt in 0..60u64 {
             let mut child = Command::new("/bin/sh")
                 .args([
@@ -3561,25 +3552,26 @@ while :; do sleep 1; done
             let pgid = i32::try_from(child.id()).unwrap();
             // Land inside the fork loop, at a different point each time.
             thread::sleep(Duration::from_micros(20_000 + attempt * 500));
-            let started = Instant::now();
-            let stopped = if attempt % 2 == 0 {
-                stop_process_group_at_exit(pgid, false)
+            if attempt % 2 == 0 {
+                stop_process_group_at_exit(pgid, false);
             } else {
-                kill_owned_process_group(&mut child, pgid, "")
-            };
-            let took = started.elapsed();
-            let survivors = (!stopped).then(|| describe_process_group(pgid));
-            if !stopped {
-                // SAFETY: the group this test created, reported as still alive.
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                kill_owned_process_group(&mut child, pgid, "");
             }
             // Already reaped by the call above; this only settles the handle.
             let _ = child.wait();
-            assert!(
-                stopped,
-                "attempt {attempt}: group {pgid} still exists after {took:?}:\n{}",
-                survivors.unwrap_or_default()
-            );
+            // A starved machine can take over 1 s to finish a killed process. A
+            // member that KILL missed would keep running its 30 s sleep, so it
+            // must be gone well before that, with no further signal.
+            let returned = Instant::now();
+            while process_group_exists(pgid) {
+                if returned.elapsed() >= Duration::from_secs(10) {
+                    let survivors = describe_process_group(pgid);
+                    // SAFETY: the group this test created, still allocated.
+                    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+                    panic!("attempt {attempt}: KILL missed a member of {pgid}:\n{survivors}");
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 
