@@ -56,6 +56,8 @@ probe_launch() {
   probe_preflight || return 1
   mkdir -p "$PROBE_HOME" "$PROBE_DIR/tmp" "$PROBE_DIR/xdg" || return 1
   PROBE_RUN_TOKEN="$(basename "$PROBE_DIR")-$RANDOM-$RANDOM"
+  # Optional caller hook for work that must happen right before the request.
+  if declare -F probe_before_open >/dev/null; then probe_before_open || return 1; fi
   open -n -W \
     --env "HOME=$PROBE_HOME" --env "TMPDIR=$PROBE_DIR/tmp" \
     --env "XDG_CONFIG_HOME=$PROBE_DIR/xdg" --env "CCRESDOC_CONFIG=$CONFIG_PATH" \
@@ -262,7 +264,7 @@ probe_remove_directory() {
     return 1
   fi
   case "$(basename "$PROBE_DIR")" in
-    ccresdoc-launch.*|ccresdoc-macos-package.*|ccresdoc-settings-smoke.*|ccresdoc-lifecycle.*)
+    ccresdoc-launch.*|ccresdoc-macos-package.*|ccresdoc-settings-smoke.*|ccresdoc-lifecycle.*|ccresdoc-measure.*)
       (cd "$PROBE_DIR/.." && rm -rf "./$(basename "$PROBE_DIR")")
       ;;
     *) echo "error: unexpected probe directory $PROBE_DIR" >&2; return 1 ;;

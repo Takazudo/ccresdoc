@@ -354,6 +354,18 @@ the broader [native browser-navigation checklist](macos-browser-navigation.md),
 historical viewport walkthrough, and cold-compilation cancellation matrix
 pending until their respective acceptance records are complete.
 
+To time cold and warm launches of the same retained bundle, run nothing else
+heavy and keep port 4892 free:
+
+```bash
+bash scripts/measure-macos-launch.sh --bundle "$app_path"
+```
+
+Each of the three default pairs launches with a fresh temporary `HOME` (the app
+copies its workspace), quits, and launches again with that `HOME` (the copy is
+skipped). The output is a per-phase table and JSON. It does not clear the macOS
+disk cache, include Gatekeeper's first-open check, or time the WebView render.
+
 ## Residual visual handoff
 
 The final Computer Use pass remains a post-merge release check on the exact
