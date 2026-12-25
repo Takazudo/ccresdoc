@@ -303,3 +303,47 @@ test("Accessibility scripts match the shipped find-bar and appearance-dialog lab
   assert.match(theme, /"AXButton", "Close"/);
   assert.match(theme, /enabled of \(my trigger_of\(toggleSlot\)\)/);
 });
+
+test("launch measurement rejects usage errors and exits 77 on an unsupported host", (t) => {
+  const path = sandbox(t);
+  const app = join(path, "CCResDoc.app");
+  mkdirSync(app);
+  const bin = join(path, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+  const run = (args, env = {}) => spawnSync("bash", ["scripts/measure-macos-launch.sh", ...args], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env },
+  });
+  for (const args of [[], ["--bundle"], [app], ["--bundle", app, "0"], ["--bundle", app, "three"], ["--bundle", app, "1", "extra"]]) {
+    const result = run(args);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.match(result.stderr, /^Usage: /);
+  }
+  assert.equal(run(["--bundle", app], { CCRESDOC_MEASURE_TIMEOUT_S: "soon" }).status, 2);
+  for (const target of ["CCResDoc.app", join(path, "Missing.app")]) {
+    const result = run(["--bundle", target]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /absolute path to a fresh CCResDoc.app/);
+  }
+  assert.equal(run(["--help"]).status, 0);
+  const unsupported = run(["--bundle", app]);
+  assert.equal(unsupported.status, 77);
+  assert.match(unsupported.stderr, /SKIP launch measurement/);
+});
+
+test("launch measurement summarizes each phase and names the slowest one", async () => {
+  const { summarize } = await import("./lib/launch-sampler.mjs");
+  const run = (pair, page) => ({
+    mode: "cold",
+    pair,
+    launchedAt: 1000,
+    at: { host_detected: 1100, workspace: 1400, sidecar_spawned: 1500, port_listening: 1600, page_served: page },
+  });
+  const { cold, warm } = summarize([run(1, 9000), run(2, 5000), run(3, 6000)]);
+  assert.equal(warm, undefined);
+  assert.deepEqual(cold.phase_ms.page_served, { median: 4400, min: 3400, max: 7400 });
+  assert.equal(cold.since_launch_ms.page_served.median, 5000);
+  assert.equal(cold.slowest_phase, "page_served");
+});
