@@ -839,16 +839,34 @@ fn wait_reaped(child: &mut Child, max: Duration, step: Duration) -> bool {
 }
 
 #[cfg(unix)]
+fn probe(msg: String) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_micros();
+    PROBE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(format!("{now} {msg}"));
+}
+#[cfg(unix)]
+static PROBE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[cfg(unix)]
 fn process_group_exists(process_group_id: i32) -> bool {
     if process_group_id <= 0 {
         return false;
     }
     // SAFETY: signal 0 performs an existence/permission check only. The
     // negative id addresses the process group created for this exact child.
-    if unsafe { libc::kill(-process_group_id, 0) } == 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    let rc = unsafe { libc::kill(-process_group_id, 0) };
+    let errno = if rc == 0 {
+        0
+    } else {
+        std::io::Error::last_os_error().raw_os_error().unwrap()
+    };
+    probe(format!("exists({process_group_id}) rc={rc} errno={errno}"));
+    rc == 0 || errno == libc::EPERM
 }
 
 #[cfg(unix)]
@@ -931,7 +949,11 @@ fn stop_process_group_at_exit(process_group_id: i32, term_first: bool) -> bool {
         if process_group_exists(process_group_id) {
             // SAFETY: the group is still allocated, so the stored PGID still
             // names this exact owned group rather than a recycled identifier.
-            let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
+            let rc = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };
+            probe(format!(
+                "KILL rc={rc} {:?}",
+                std::io::Error::last_os_error()
+            ));
         }
         if wait_process_group_gone_at_exit(process_group_id, Duration::from_millis(25)) {
             return true;
@@ -1236,7 +1258,8 @@ fn kill_owned_process_group(child: &mut Child, process_group_id: i32, log_path: 
     let start = Instant::now();
     loop {
         if process_group_exists(process_group_id) {
-            signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
+            let ok = signal_checked(-process_group_id, libc::SIGKILL, log_path, "kill_sidecar");
+            probe(format!("KILL ok={ok}"));
         }
         if wait_owned_process_group_gone(
             child,
@@ -3552,11 +3575,14 @@ while :; do sleep 1; done
             let pgid = i32::try_from(child.id()).unwrap();
             // Land inside the fork loop, at a different point each time.
             thread::sleep(Duration::from_micros(20_000 + attempt * 500));
-            if attempt % 2 == 0 {
-                stop_process_group_at_exit(pgid, false);
+            PROBE.lock().unwrap_or_else(|p| p.into_inner()).clear();
+            let reported = if attempt % 2 == 0 {
+                stop_process_group_at_exit(pgid, false)
             } else {
-                kill_owned_process_group(&mut child, pgid, "");
-            }
+                kill_owned_process_group(&mut child, pgid, "")
+            };
+            probe(format!("RETURNED {reported}"));
+            let trace = std::mem::take(&mut *PROBE.lock().unwrap_or_else(|p| p.into_inner()));
             // Already reaped by the call above; this only settles the handle.
             let _ = child.wait();
             // A starved machine can take over 1 s to finish a killed process. A
@@ -3568,7 +3594,12 @@ while :; do sleep 1; done
                     let survivors = describe_process_group(pgid);
                     // SAFETY: the group this test created, still allocated.
                     unsafe { libc::kill(-pgid, libc::SIGKILL) };
-                    panic!("attempt {attempt}: KILL missed a member of {pgid}:\n{survivors}");
+                    thread::sleep(Duration::from_secs(1));
+                    panic!(
+                        "attempt {attempt}: KILL missed a member of {pgid}:\n{survivors}\nafter one more KILL exists={}\nTRACE\n{}",
+                        process_group_exists(pgid),
+                        trace.iter().filter(|l| !l.contains("exists(") || l.contains(&format!("({pgid})"))).cloned().collect::<Vec<_>>().join("\n")
+                    );
                 }
                 thread::sleep(Duration::from_millis(10));
             }

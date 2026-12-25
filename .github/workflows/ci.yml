@@ -15,28 +15,12 @@ permissions:
   contents: read
 
 jobs:
-  sse:
-    name: SSE probe
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.0
-      - run: |
-          f=0
-          for i in $(seq 1 60); do
-            node --test scripts/browser-harness.test.mjs > out.log 2>&1 || { f=$((f+1)); echo "run $i"; grep -m3 -E "^✖|elapsed " out.log; }
-          done
-          echo "SSE failed=$f of 60"
-
   host-macos:
     name: Host crate (macOS arm64)
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, mutant]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -56,12 +40,12 @@ jobs:
         run: mkdir -p src-tauri/runtime-workspace && touch src-tauri/runtime-workspace/.ci-placeholder
 
       - run: |
-          if [ "${{ matrix.n }}" = mutant ]; then python3 scripts/zz-mutate.py; git diff --stat; fi
+          true
           cargo test -p ccresdoc --no-run
           f=0
           for i in $(seq 1 8); do
             rm -f /tmp/probe-exit.log
-            cargo test -p ccresdoc > out.log 2>&1 || { f=$((f+1)); echo "::group::run $i failed"; sed -n '/^failures:/,$p' out.log; cat /tmp/probe-exit.log; echo "::endgroup::"; }
+            cargo test -p ccresdoc > out.log 2>&1 || { f=$((f+1)); echo "::group::run $i failed"; sed -n '/^failures:/,$p' out.log; cat /tmp/probe-exit.log || true; echo "::endgroup::"; }
             uptime
           done
           echo "HOST failed=$f of 8"
