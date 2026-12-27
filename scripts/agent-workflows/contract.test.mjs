@@ -92,6 +92,21 @@ test("clean ordinary files, HOME-independent adapters and negative fixtures", (t
     assert.notEqual(check().status, 0);
     put(dir, path, before);
   }
+  const source = read(".agents/skills/l-release-audit/SKILL.md");
+  for (const root of [".agents", ".claude", ".grok", ".codex"]) {
+    const path = root + "/skills/.shadow/nested/SKILL.md";
+    for (const copy of [
+      "---\nname: 'l-release-audit' # disguised\n---\nother",
+      source.replace("name: l-release-audit", "name: unrelated"),
+      source.split("\n---\n")[1],
+    ]) {
+      put(dir, path, copy);
+      assert.notEqual(check().status, 0, path);
+      rmSync(join(dir, path));
+    }
+  }
+  put(dir, ".claude/skills/custom/SKILL.md", "---\nname: custom\n---\nunique");
+  assert.equal(check().status, 0);
   put(dir, ".codex/skills/l-release/SKILL.md", "duplicate");
   assert.notEqual(check().status, 0);
   rmSync(join(dir, ".codex"), { recursive: true });
@@ -201,6 +216,48 @@ test("nested roots, stale prerelease channel, filters, review and dry-run", asyn
   assert.throws(() => inventory(root));
 });
 
+test("prerelease-only metadata, missing tags, graduation and stale candidates", async (t) => {
+  const root = temp(t);
+  put(root, "package.json", { dependencies: { [pkg]: "~2.0.0-next.9" } });
+  const snapshot = inventory(root);
+  const lookup = async (tags, versions) =>
+    (
+      await plan(snapshot, {
+        lookup: () => ({
+          "dist-tags": tags,
+          versions: Object.fromEntries(versions.map((v) => [v, {}])),
+        }),
+      })
+    ).rows[0];
+  const versions = [
+    "2.0.0-next.9",
+    "2.0.0-next.10",
+    "2.0.0-beta.30",
+    "2.1.0-next.1",
+  ];
+  for (const tags of [
+    undefined,
+    {},
+    { latest: "2.0.0-next.9", next: "2.0.0-next.9" },
+  ]) {
+    const row = await lookup(tags, versions);
+    assert.equal(row.to, "~2.0.0-next.10");
+    assert(row.staleTag);
+    assert.match(
+      (await lookup(tags, [...versions, "2.0.0"])).hold,
+      /graduation/,
+    );
+  }
+  assert.match((await lookup({}, ["2.0.0-next.8"])).hold, /no newer/);
+  put(root, "package.json", { dependencies: { [pkg]: "^1.0.0" } });
+  await assert.rejects(
+    plan(inventory(root), {
+      lookup: () => ({ versions: { "2.0.0-next.10": {} } }),
+    }),
+    /invalid stable latest/,
+  );
+});
+
 test("native advisory comparison, one resolution, network errors and dry-run", async (t) => {
   const root = fixture(t),
     before = tree(root);
@@ -255,25 +312,116 @@ test("actual PR gates and main-only dispatch", () => {
   );
 });
 
-test("destination claim, stale evidence, interrupted pair and sync-only retry", async () => {
+function releaseFixture(
+  head = "1".repeat(40),
+  baseSha = "2".repeat(40),
+  accepted = "3".repeat(40),
+) {
+  const frozen = "4".repeat(40);
+  const pair = { head, baseSha };
+  const jobs = required.map((name) => ({
+    name,
+    status: "completed",
+    conclusion: "success",
+  }));
   const round = {
     repo: "demo",
     destination: "target",
     base: "main",
     kind: "release",
-    main: "m",
-    head: "h",
-    accepted: "a",
-    reviewed: true,
-    authorized: true,
-    frozen: "d1",
-    jobs: required.map((name) => ({
-      name,
-      status: "completed",
-      conclusion: "success",
-    })),
+    ...pair,
+    accepted,
+    frozen,
+    approval: { ...pair, approved: true },
+    authorization: { ...pair, allowed: true },
+    jobs: jobs.map((job) => ({ ...job, ...pair })),
     items: [{ identity: "first" }, { identity: "second" }],
   };
+  const refs = {
+    ...pair,
+    main: accepted,
+    develop: "5".repeat(40),
+    merge: { sha: accepted, parents: [baseSha, head], frozen },
+    pushJobs: jobs.map((job) => ({ ...job, head_sha: accepted })),
+  };
+  return { round, refs };
+}
+
+test("interrupted bump never targets newer main or an unrelated merge", async () => {
+  const recovery = read(".agents/skills/l-release/SKILL.md")
+    .split("### Interrupted release-bump recovery")[1]
+    .split("### Initial release")[0];
+  assert.match(recovery, /original ledger/);
+  assert.match(recovery, /Park on divergence/);
+  assert.doesNotMatch(recovery, /target SHA is current/);
+  const { round, refs } = releaseFixture();
+  const newer = "6".repeat(40);
+  let sends = 0;
+  const writer = {
+    claim: () => true,
+    unlock() {},
+    inspect: () => ({ status: "absent" }),
+    send() {
+      sends++;
+    },
+    sync() {
+      sends++;
+    },
+  };
+  for (const changed of [
+    { ...refs, main: newer },
+    { ...refs, merge: { ...refs.merge, sha: newer } },
+    { ...refs, merge: { ...refs.merge, parents: [round.head, round.baseSha] } },
+    {
+      ...refs,
+      pushJobs: refs.pushJobs.map((job) => ({ ...job, head_sha: newer })),
+    },
+  ])
+    await assert.rejects(deliver(round, { ...writer, refs: () => changed }));
+  let reads = 0;
+  await assert.rejects(
+    deliver(round, {
+      ...writer,
+      refs: () => (reads++ ? { ...refs, main: newer } : refs),
+    }),
+  );
+  assert.equal(sends, 0);
+});
+
+test("every approval and job must match both refs after a bot or base change", async () => {
+  const old = releaseFixture();
+  for (const { round, refs } of [
+    releaseFixture("a".repeat(40), undefined, "b".repeat(40)),
+    releaseFixture(undefined, "c".repeat(40), "d".repeat(40)),
+  ]) {
+    let sends = 0;
+    const writer = {
+      claim: () => true,
+      unlock() {},
+      refs: () => refs,
+      inspect: () => ({ status: "absent" }),
+      send(item, sha) {
+        sends++;
+        return { ...item, sha, status: "verified" };
+      },
+      sync() {},
+    };
+    for (const stale of [
+      { approval: old.round.approval },
+      { authorization: old.round.authorization },
+      { jobs: [old.round.jobs[0], ...round.jobs.slice(1)] },
+      { approval: true },
+      { accepted: old.round.accepted },
+    ])
+      await assert.rejects(deliver({ ...round, ...stale }, writer));
+    assert.equal(sends, 0);
+    await deliver(round, writer);
+    assert.equal(sends, 2);
+  }
+});
+
+test("destination claim, stale evidence, interrupted pair and sync-only retry", async () => {
+  const { round, refs } = releaseFixture();
   const remote = new Map(),
     sent = [];
   let busy = false,
@@ -288,10 +436,10 @@ test("destination claim, stale evidence, interrupted pair and sync-only retry", 
     unlock() {
       busy = false;
     },
-    refs: () => ({ main: "m", head: "h", develop: "d2" }),
+    refs: () => refs,
     inspect: (item) => remote.get(item.identity) ?? { status: "absent" },
     send(item, sha, frozen) {
-      assert.equal(frozen, "d1");
+      assert.equal(frozen, round.frozen);
       if (fail && item.identity === "second") {
         fail = false;
         throw Error("interrupted");
@@ -309,8 +457,8 @@ test("destination claim, stale evidence, interrupted pair and sync-only retry", 
     await deliver({ ...round, base: "develop", kind }, writer);
   await deliver({ ...round, dryRun: true }, writer);
   for (const change of [
-    { head: "bot" },
-    { main: "new" },
+    { head: "a".repeat(40) },
+    { baseSha: "b".repeat(40) },
     { jobs: round.jobs.map((j) => ({ ...j, conclusion: "skipped" })) },
   ])
     await assert.rejects(deliver({ ...round, ...change }, writer));

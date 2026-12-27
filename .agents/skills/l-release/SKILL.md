@@ -198,7 +198,10 @@ deleting or moving the tag.
 
 ## 3. Determine the version, range, and notes
 
-For a retry inspect the Release for the current contract tag. An exact draft whose
+For a retry first recover the original accepted merge SHA from the destination
+ledger and verify it against the merged PR, both ordered parents (approved
+base and head), frozen develop ancestry and approved tree. Inspect the
+Release for the original ledger tag using the contract at that merge. An exact draft whose
 tag, target, and synchronized source version all agree is a resumable release;
 reuse it and skip inference. An exact published Release is handled as an
 idempotent completed release only after the final-state checks in section 9.
@@ -214,7 +217,7 @@ the highest retained stable tag. If the current version is numerically greater,
 resume it only when all of these facts prove an interrupted release run:
 
 - there is no published or draft Release for the current contract tag;
-- the current tag is absent or peels to the current `main` history;
+- the ledger tag is absent or peels exactly to the original accepted merge SHA;
 - exactly one commit after the latest stable tag has subject
   `chore: release v<current-version>` and changes exactly `Cargo.lock`,
   `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`;
@@ -222,12 +225,16 @@ resume it only when all of these facts prove an interrupted release run:
   and
 - no later commit changes any application-version authority.
 
-When every condition holds, the target version/tag remain the synchronized
-current contract, the target SHA is current `main`, the notes range is
-`<latest-stable-tag>..<current-main-sha>`, and the workflow skips `set-version`
-and a second bump commit. Continue at exact push CI. This also covers ordinary
-CI-fix commits added after the bump. A missing, duplicated, malformed, or
-unprovable bump stops; never infer another component and bump twice.
+Require the original ledger and merged PR evidence above, including
+the bump commit in the approved head. Bind target_sha only to that accepted
+merge SHA and the notes range to `<latest-stable-tag>..<accepted-merge-sha>`.
+Verify remote main and clean checkout still equal target_sha before any
+delivery write. Park on divergence, even for a later CI fix or unchanged
+version. Never retarget the interrupted round to a newer main. If the bump
+is still in an unmerged PR, resume only its review with fresh evidence.
+Missing or ambiguous evidence stops recovery. Preserve the original version,
+tag, scope and permissions. Skip set-version and continue at exact push CI.
+Never guess a new version and never infer another component and bump twice.
 
 Stop if the synchronized version is lower than the highest stable tag. If it equals it
 for a new round, use the normal new-release rules below.
@@ -393,7 +400,7 @@ Verify the individual jobs too before creating a draft:
 
 ```bash
 gh api "repos/$repo/actions/runs/$ci_run_id/jobs?per_page=100" |
-  node scripts/agent-workflows/delivery.mjs
+  TARGET_SHA="$target_sha" node scripts/agent-workflows/delivery.mjs
 ```
 
 ## 6. Resolve the draft and tag state

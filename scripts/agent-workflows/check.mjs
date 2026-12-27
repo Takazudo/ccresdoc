@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,6 +35,76 @@ for (const dir of [".", "app"]) {
   const policy = parseWorkspace(regular(join(dir, "pnpm-workspace.yaml")));
   assert.equal(policy.minimumReleaseAge, 1440);
   assert.deepEqual(policy.exclude, ["@takazudo/*"]);
+}
+// Check declared identities independently of directory names. A copied
+// canonical procedure under a new name is also a second source of truth.
+const reserved = new Set([...names, "l-make-release"]);
+function registration(path) {
+  const text = regular(path)
+    .replace(/^\uFEFF/, "")
+    .replaceAll("\r\n", "\n");
+  const header = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
+  const declarations = [
+    ...(header?.[1] ?? "").matchAll(
+      /^[ \t]*["']?name["']?[ \t]*:[ \t]*([^\n]*)/gm,
+    ),
+  ];
+  assert(declarations.length <= 1, "ambiguous name: " + path);
+  const name = declarations[0]?.[1]
+    .replace(/\s+#.*$/, "")
+    .trim()
+    .replace(/^["']|["']$/g, "");
+  return {
+    name,
+    procedure: text
+      .slice(header?.[0].length ?? 0)
+      .trim()
+      .replace(/\s+/g, " "),
+  };
+}
+const canonical = new Map();
+for (const name of names) {
+  const path = `.agents/skills/${name}/SKILL.md`;
+  const { procedure } = registration(path);
+  assert(
+    procedure && !canonical.has(procedure),
+    "duplicate procedure: " + path,
+  );
+  canonical.set(procedure, path);
+}
+function inspect(dir, client) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    assert(!entry.isSymbolicLink(), "unverifiable skill link: " + path);
+    if (entry.isDirectory()) inspect(path, client);
+    else if (entry.name.toUpperCase() === "SKILL.MD") {
+      const { name, procedure } = registration(path);
+      if (reserved.has(name)) {
+        assert(
+          client !== ".codex" &&
+            !(client === ".agents" && name === "l-make-release"),
+          path,
+        );
+        assert.equal(
+          path,
+          `${client}/skills/${name}/SKILL.md`,
+          "duplicate registration: " + path,
+        );
+      }
+      if (canonical.has(procedure))
+        assert.equal(
+          path,
+          canonical.get(procedure),
+          "duplicate procedure: " + path,
+        );
+    }
+  }
+}
+for (const client of [".agents", ".claude", ".grok", ".codex"]) {
+  const dir = join(client, "skills");
+  for (const part of [client, dir])
+    assert(!lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink(), part);
+  if (existsSync(dir)) inspect(dir, client);
 }
 for (const name of [...names, "l-make-release"]) {
   const target = name === "l-make-release" ? "l-release" : name;

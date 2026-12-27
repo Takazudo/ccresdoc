@@ -141,25 +141,30 @@ async function registry(name) {
 }
 
 function choose(previous, metadata) {
-  const tags = metadata["dist-tags"];
+  const tags = metadata["dist-tags"] ?? {};
   const latest = parse(tags?.latest);
-  if (!latest || latest.pre || !Object.hasOwn(metadata.versions, latest.value))
-    throw Error("invalid stable latest");
-  if (!previous.pre)
+  if (!previous.pre) {
+    if (
+      !latest ||
+      latest.pre ||
+      !Object.hasOwn(metadata.versions, latest.value)
+    )
+      throw Error("invalid stable latest");
     return compare(latest, previous) < 0
       ? { hold: "stale latest" }
       : { next: latest.value, reason: "stable latest" };
+  }
   const channel = previous.pre[0];
-  const candidates = Object.keys(metadata.versions)
+  const published = Object.keys(metadata.versions)
     .map(parse)
-    .filter((v) => v?.base === previous.base && v.pre?.[0] === channel)
+    .filter(Boolean)
     .sort(compare);
-  const best = candidates.at(-1);
-  if (
-    compare(latest, previous) >= 0 ||
-    Object.hasOwn(metadata.versions, previous.base)
-  )
-    return { hold: "graduation requires review", stable: latest.value };
+  const stable = published.find((v) => !v.pre && compare(v, previous) > 0);
+  if (stable)
+    return { hold: "graduation requires review", stable: stable.value };
+  const best = published.findLast(
+    (v) => v.base === previous.base && v.pre?.[0] === channel,
+  );
   if (!best || compare(best, previous) < 0)
     return { hold: "no newer published line" };
   return {
