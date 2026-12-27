@@ -17,6 +17,10 @@ on:
         description: Unique caller-provided request identifier
         required: true
         type: string
+      receipt:
+        description: Colon-separated Release ID, DMG ID, checksum ID and the two producer SHA-256 digests
+        required: true
+        type: string
       validation_only:
         description: Validate without publishing the draft
         required: true
@@ -24,7 +28,7 @@ on:
         default: true
 
 concurrency:
-  group: release-${{ inputs.tag }}
+  group: release-apple-arm64
   cancel-in-progress: false
 
 jobs:
@@ -47,10 +51,12 @@ jobs:
     steps:
       - name: Require dispatch to identify the checked-out commit
         env:
+          DISPATCH_REF: ${{ github.ref }}
           DISPATCH_SHA: ${{ github.sha }}
           TARGET_SHA: ${{ inputs.target_sha }}
         run: |
           set -euo pipefail
+          test "$DISPATCH_REF" = refs/heads/main
           test "$DISPATCH_SHA" = "$TARGET_SHA" || {
             echo "Dispatch github.sha does not equal target_sha" >&2
             exit 1
@@ -69,6 +75,7 @@ jobs:
         id: validate
         env:
           GH_TOKEN: ${{ github.token }}
+          RECEIPT: ${{ inputs.receipt }}
           REPOSITORY: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           TARGET_SHA: ${{ inputs.target_sha }}
@@ -92,6 +99,9 @@ jobs:
             | {databaseId: .id, workflowPath: ".github/workflows/ci.yml", workflowName: .name,
                event, branch: .head_branch, headSha: .head_sha, status, conclusion}' \
             "$work_dir/runs.json" > "$work_dir/ci.json"
+          ci_id="$(jq -er '.databaseId' "$work_dir/ci.json")"
+          gh api "repos/$REPOSITORY/actions/runs/$ci_id/jobs?per_page=100" |
+            node scripts/agent-workflows/delivery.mjs
 
           gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" > "$work_dir/release-pages.json"
           jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]' \
@@ -143,6 +153,8 @@ jobs:
           gh api "repos/$REPOSITORY/releases/assets/$checksum_id" -H "Accept: application/octet-stream" > "$work_dir/$checksum_name"
           node scripts/release-publication.mjs check-checksum "$work_dir/$checksum_name" "$artifact_name"
           (cd "$work_dir" && sha256sum -c "$checksum_name")
+          node scripts/agent-workflows/receipt.mjs "$release_id" "$artifact_id" "$checksum_id" \
+            "$work_dir/$artifact_name" "$work_dir/$checksum_name"
 
           # Re-fetch the exact database object after downloading so replacement
           # assets or a draft-state race cannot be hidden by the earlier list.
@@ -154,6 +166,9 @@ jobs:
             | {databaseId: .id, workflowPath: ".github/workflows/ci.yml", workflowName: .name,
                event, branch: .head_branch, headSha: .head_sha, status, conclusion}' \
             "$work_dir/runs.json" > "$work_dir/ci.json"
+          ci_id="$(jq -er '.databaseId' "$work_dir/ci.json")"
+          gh api "repos/$REPOSITORY/actions/runs/$ci_id/jobs?per_page=100" |
+            node scripts/agent-workflows/delivery.mjs
           gh api "repos/$REPOSITORY/releases/$release_id" > "$work_dir/release-api.json"
           if latest_id="$(gh api "repos/$REPOSITORY/releases/latest" --jq .id 2>"$work_dir/latest-error.txt")"; then
             :
@@ -233,6 +248,7 @@ jobs:
       - name: Revalidate exact state, publish, and verify
         env:
           GH_TOKEN: ${{ github.token }}
+          RECEIPT: ${{ inputs.receipt }}
           REPOSITORY: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           TARGET_SHA: ${{ inputs.target_sha }}
@@ -255,12 +271,12 @@ jobs:
           snapshot_state() {
             local phase="$1"
             local main_sha latest_id object_sha peeled_sha ref_count artifact_id checksum_id
-            if test "$phase" = prepublish; then
-              gh api "repos/$REPOSITORY/releases/assets/$EXPECTED_ARTIFACT_ID" -H "Accept: application/octet-stream" > "$work_dir/$ARTIFACT_NAME"
-              gh api "repos/$REPOSITORY/releases/assets/$EXPECTED_CHECKSUM_ID" -H "Accept: application/octet-stream" > "$work_dir/$CHECKSUM_NAME"
-              node scripts/release-publication.mjs check-checksum "$work_dir/$CHECKSUM_NAME" "$ARTIFACT_NAME"
-              (cd "$work_dir" && sha256sum -c "$CHECKSUM_NAME")
-            fi
+            gh api "repos/$REPOSITORY/releases/assets/$EXPECTED_ARTIFACT_ID" -H "Accept: application/octet-stream" > "$work_dir/$ARTIFACT_NAME"
+            gh api "repos/$REPOSITORY/releases/assets/$EXPECTED_CHECKSUM_ID" -H "Accept: application/octet-stream" > "$work_dir/$CHECKSUM_NAME"
+            node scripts/release-publication.mjs check-checksum "$work_dir/$CHECKSUM_NAME" "$ARTIFACT_NAME"
+            (cd "$work_dir" && sha256sum -c "$CHECKSUM_NAME")
+            node scripts/agent-workflows/receipt.mjs "$EXPECTED_RELEASE_ID" "$EXPECTED_ARTIFACT_ID" \
+              "$EXPECTED_CHECKSUM_ID" "$work_dir/$ARTIFACT_NAME" "$work_dir/$CHECKSUM_NAME"
             main_sha="$(gh api "repos/$REPOSITORY/git/ref/heads/main" --jq .object.sha)"
             gh api --method GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \
               -f branch=main -f event=push -f head_sha="$TARGET_SHA" -f per_page=100 > "$work_dir/runs.json"
@@ -269,6 +285,9 @@ jobs:
               | {databaseId: .id, workflowPath: ".github/workflows/ci.yml", workflowName: .name,
                  event, branch: .head_branch, headSha: .head_sha, status, conclusion}' \
               "$work_dir/runs.json" > "$work_dir/ci.json"
+            ci_id="$(jq -er '.databaseId' "$work_dir/ci.json")"
+            gh api "repos/$REPOSITORY/actions/runs/$ci_id/jobs?per_page=100" |
+              node scripts/agent-workflows/delivery.mjs
 
             gh api "repos/$REPOSITORY/releases/$EXPECTED_RELEASE_ID" > "$work_dir/release-api.json"
             if latest_id="$(gh api "repos/$REPOSITORY/releases/latest" --jq .id 2>"$work_dir/latest-error.txt")"; then

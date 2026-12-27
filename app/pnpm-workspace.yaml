@@ -1,16 +1,6 @@
 minimumReleaseAge: 1440
-
 minimumReleaseAgeExclude:
-  - '@takazudo/zfb@10.1.0'
-  - '@takazudo/zfb-md-wasm@10.1.0'
-  - '@takazudo/zfb-runtime@10.1.0'
-  - '@takazudo/zfb-slugify@10.1.0'
-  - '@takazudo/zfb-darwin-arm64@10.1.0'
-  - '@takazudo/zfb-darwin-x64@10.1.0'
-  - '@takazudo/zfb-linux-arm64-gnu@10.1.0'
-  - '@takazudo/zfb-linux-x64-gnu@10.1.0'
-  - '@takazudo/zfb-win32-x64-msvc@10.1.0'
-  - '@takazudo/zudo-doc@19.2.0'
+  - '@takazudo/*'
 
 nodeLinker: hoisted
 

@@ -88,9 +88,9 @@ test("a lockfile that records a patch fails", () => {
 test("a widened release-age exclusion list fails", () => {
   const workspace = app.workspace.replace(
     "minimumReleaseAgeExclude:\n",
-    `minimumReleaseAgeExclude:\n  - '@takazudo/unreviewed@${ZFB_VERSION}'\n`,
+    `minimumReleaseAgeExclude:\n  - '@other/unreviewed@${ZFB_VERSION}'\n`,
   );
-  assert.deepEqual(parseWorkspace(workspace).exclude.length, 11);
+  assert.deepEqual(parseWorkspace(workspace).exclude.length, 2);
   expectError(checkScope("app", appInputs({ workspace })), /minimumReleaseAgeExclude/);
 });
 
