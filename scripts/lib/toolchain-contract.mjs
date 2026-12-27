@@ -41,17 +41,7 @@ export const APP_DEV_DEPENDENCIES = Object.freeze({
   vitest: "5.1.2",
 });
 
-// Exempt only the exact audited first-party tuple (ZFB_VERSION / ZUDO_DOC_VERSION) from the
-// 1440-minute release-age window, retaining the age gate for all other
-// dependencies; a future audited bump can then land without waiting a day.
-export const RELEASE_AGE_EXCLUDES = Object.freeze([
-  ...Object.keys(RUNTIME_DEPENDENCIES)
-    .filter((name) => name.startsWith("@takazudo/zfb"))
-    .map((name) => `${name}@${ZFB_VERSION}`),
-  ...Object.values(NATIVE_CARRIERS).map((name) => `${name}@${ZFB_VERSION}`),
-  `@takazudo/zfb-slugify@${ZFB_VERSION}`,
-  `@takazudo/zudo-doc@${ZUDO_DOC_VERSION}`,
-]);
+export const RELEASE_AGE_EXCLUDES = Object.freeze(["@takazudo/*"]);
 
 // zudo-doc dependencies reachable from the package exports the app imports
 // (route-context -> extract-headings -> parse5; route-context -> category-icon

@@ -2,13 +2,13 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
-    branches: [main, "base/**"]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+    branches: [main, develop, "base/**"]
   push:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -39,6 +39,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable # pinned-by-policy exception: dtolnay/rust-toolchain is tag-versioned; no stable commit SHA convention exists for this action
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Agent workflow contracts and frozen root install
+        run: |
+          node scripts/agent-workflows/check.mjs
+          node --test scripts/agent-workflows/contract.test.mjs
+          pnpm install --frozen-lockfile
 
       - name: Release flow contract tests
         run: pnpm run test:release-contract && pnpm run test:release-publication && pnpm run test:release-flow

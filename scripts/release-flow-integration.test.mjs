@@ -17,7 +17,7 @@ function source(relativePath) {
 const contract = readReleaseContract({ rootDir: repositoryRoot });
 const packageManifest = JSON.parse(source("package.json"));
 const readme = source("README.md");
-const skill = source(".claude/skills/l-make-release/SKILL.md");
+const skill = source(".agents/skills/l-release/SKILL.md");
 const workflow = source(".github/workflows/release.yml");
 const ciWorkflow = source(".github/workflows/ci.yml");
 const producer = source("scripts/build-macos-release.sh");
@@ -126,7 +126,7 @@ test("README and release skill expose the same artifact, verification, and signi
   assert.match(skill, /Interrupted release-bump recovery/);
   assert.match(skill, /exactly one commit after the latest stable tag/);
   assert.match(skill, /never infer another component and bump twice/);
-  assert.match(skill, /when its asset inventory is empty,[\s\S]*remove only the two contract-derived local paths/);
+  assert.match(skill, /--reuse "\$target_sha" "\$release_id" "\$dmg_sha" "\$checksum_sha"/);
   assert.doesNotMatch(skill, /--method DELETE "repos\/\$repo\/git\/refs\/tags/);
   assert.match(skill, /Do not delete a remote tag automatically/);
 });
@@ -176,7 +176,7 @@ test("the publication workflow is parseable, input-correlated, draft-visible, an
     assert.match(workflow, new RegExp(`${input}:\\n\\s+description:[^\\n]+\\n\\s+required: true\\n\\s+type: string`));
   }
   assert.match(workflow, /validation_only:\n\s+description:[^\n]+\n\s+required: true\n\s+type: boolean\n\s+default: true/);
-  assert.match(workflow, /concurrency:\n\s+group: release-\$\{\{ inputs\.tag \}\}\n\s+cancel-in-progress: false/);
+  assert.match(workflow, /concurrency:\n\s+group: release-apple-arm64\n\s+cancel-in-progress: false/);
 
   const validateStart = workflow.indexOf("  validate:");
   const publishStart = workflow.indexOf("  publish:");
@@ -202,7 +202,7 @@ test("the publication workflow is parseable, input-correlated, draft-visible, an
 test("release-owned text contains no machine-specific paths", () => {
   const releaseOwnedFiles = [
     "README.md",
-    ".claude/skills/l-make-release/SKILL.md",
+    ".agents/skills/l-release/SKILL.md",
     ".github/workflows/release.yml",
     "scripts/build-macos-release.sh",
     "scripts/release-contract.mjs",

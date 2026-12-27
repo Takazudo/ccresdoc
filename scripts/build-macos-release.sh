@@ -19,7 +19,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   bash scripts/build-macos-release.sh
-  bash scripts/build-macos-release.sh --upload v<stable-semver> [--clobber]
+  bash scripts/build-macos-release.sh --upload v<stable-semver> [--clobber] [--reuse SHA DRAFT_ID DMG_SHA256 CHECKSUM_SHA256]
 
 The default builds and verifies the release without uploading. Upload mode only
 updates an existing matching draft Release; it never creates or publishes one.
@@ -62,6 +62,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+REUSE=0
 while (( $# > 0 )); do
   case "$1" in
     --upload)
@@ -69,6 +70,15 @@ while (( $# > 0 )); do
       [[ -z "$UPLOAD_TAG" ]] || { echo "--upload may be supplied only once" >&2; exit 2; }
       UPLOAD_TAG="$2"
       shift 2
+      ;;
+    --reuse)
+      [[ "$REUSE" == 0 && $# -ge 5 ]] || { usage; exit 2; }
+      REUSE=1
+      RECEIPT_SHA="$2"
+      RECEIPT_ID="$3"
+      RECEIPT_DMG="$4"
+      RECEIPT_CHECKSUM="$5"
+      shift 5
       ;;
     --clobber)
       CLOBBER=1
@@ -86,6 +96,9 @@ while (( $# > 0 )); do
   esac
 done
 
+if [[ "$REUSE" == 1 ]]; then
+  [[ -n "$UPLOAD_TAG" && "$CLOBBER" == 0 ]] || fail "--reuse requires --upload without --clobber"
+fi
 [[ "$CLOBBER" == "0" || -n "$UPLOAD_TAG" ]] || {
   echo "--clobber is allowed only with --upload" >&2
   exit 2
@@ -137,6 +150,8 @@ assert_upload_source() {
     fail "$phase: upload requires the main branch"
   [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$HEAD_SHA" ]] ||
     fail "$phase: checked-out commit changed during the release build"
+  [[ "$(git -C "$REPO_ROOT" ls-remote origin refs/heads/main | awk '{print $1}')" == "$HEAD_SHA" ]] ||
+    fail "$phase: remote main changed"
   [[ -z "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=normal)" ]] ||
     fail "$phase: upload requires a clean working tree"
 }
@@ -227,23 +242,42 @@ if [[ -n "$UPLOAD_TAG" ]]; then
   validate_managed_inventory "$BEFORE_ASSETS" "before build"
 fi
 
-[[ ! -e "$ARTIFACT_PATH" && ! -e "$CHECKSUM_PATH" ]] ||
-  fail "release output already exists; remove the existing exact pair before retrying"
+verify_receipt() {
+  [[ "$HEAD_SHA" == "$RECEIPT_SHA" && "$RELEASE_DATABASE_ID" == "$RECEIPT_ID" ]] ||
+    fail "producer target or draft changed"
+  [[ -f "$ARTIFACT_PATH" && ! -L "$ARTIFACT_PATH" && -f "$CHECKSUM_PATH" && ! -L "$CHECKSUM_PATH" ]] ||
+    fail "missing regular producer pair"
+  ARTIFACT_SHA256="$(shasum -a 256 "$ARTIFACT_PATH" | awk '{print $1}')"
+  [[ "$ARTIFACT_SHA256" == "$RECEIPT_DMG" &&
+     "$(shasum -a 256 "$CHECKSUM_PATH" | awk '{print $1}')" == "$RECEIPT_CHECKSUM" ]] ||
+    fail "producer digests changed"
+  printf '%s  %s\n' "$ARTIFACT_SHA256" "$ARTIFACT_NAME" | cmp - "$CHECKSUM_PATH" ||
+    fail "invalid producer checksum"
+}
 
-TARGET_DIR="$(
-  cd "$REPO_ROOT"
-  cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 |
-    node -e 'const fs=require("fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")).target_directory; if (typeof value !== "string" || !value) process.exit(1); process.stdout.write(value)'
-)" || fail "could not resolve Cargo target directory"
-BUILT_DMG="$TARGET_DIR/release/bundle/dmg/$ARTIFACT_NAME"
-rm -f "$BUILT_DMG"
+if [[ "$REUSE" == 1 ]]; then
+  verify_receipt
+  BUILT_DMG="$ARTIFACT_PATH"
+else
+  [[ ! -e "$ARTIFACT_PATH" && ! -e "$CHECKSUM_PATH" ]] ||
+    fail "release output already exists; remove the existing exact pair before retrying"
 
-echo "==> [1/4] Build ad-hoc-signed Apple-silicon DMG"
-(
-  cd "$REPO_ROOT"
-  APPLE_SIGNING_IDENTITY=- cargo tauri build --bundles dmg
-)
-[[ -f "$BUILT_DMG" ]] || fail "expected Tauri DMG not found at $BUILT_DMG"
+  TARGET_DIR="$(
+    cd "$REPO_ROOT"
+    cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 |
+      node -e 'const fs=require("fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")).target_directory; if (typeof value !== "string" || !value) process.exit(1); process.stdout.write(value)'
+  )" || fail "could not resolve Cargo target directory"
+  BUILT_DMG="$TARGET_DIR/release/bundle/dmg/$ARTIFACT_NAME"
+  rm -f "$BUILT_DMG"
+
+  echo "==> [1/4] Build ad-hoc-signed Apple-silicon DMG"
+  (
+    cd "$REPO_ROOT"
+    APPLE_SIGNING_IDENTITY=- cargo tauri build --bundles dmg
+  )
+  [[ -f "$BUILT_DMG" ]] || fail "expected Tauri DMG not found at $BUILT_DMG"
+
+fi
 
 WORK_DIR="$(mktemp -d "$TMP_BASE/ccresdoc-macos-release.XXXXXX")"
 MOUNT_POINT="$WORK_DIR/mount"
@@ -305,22 +339,27 @@ echo "==> [3/4] Run packaged WebView/runtime launch gate"
 bash "$SCRIPT_DIR/test-macos-package.sh" --existing-bundle "$APP_PATH"
 
 echo "==> [4/4] Stage exact artifact pair"
-mkdir -p "$(dirname "$ARTIFACT_PATH")"
-PAIR_STAGING_STARTED=1
-cp "$BUILT_DMG" "$ARTIFACT_PATH"
-ARTIFACT_SHA256="$(shasum -a 256 "$ARTIFACT_PATH" | awk '{print $1}')"
-printf '%s  %s\n' "$ARTIFACT_SHA256" "$ARTIFACT_NAME" > "$CHECKSUM_PATH"
-(
-  cd "$(dirname "$ARTIFACT_PATH")"
-  shasum -a 256 -c "$CHECKSUM_NAME" >/dev/null
-)
-PAIR_COMPLETE=1
+if [[ "$REUSE" == 0 ]]; then
+  mkdir -p "$(dirname "$ARTIFACT_PATH")"
+  PAIR_STAGING_STARTED=1
+  cp "$BUILT_DMG" "$ARTIFACT_PATH"
+  ARTIFACT_SHA256="$(shasum -a 256 "$ARTIFACT_PATH" | awk '{print $1}')"
+  printf '%s  %s\n' "$ARTIFACT_SHA256" "$ARTIFACT_NAME" > "$CHECKSUM_PATH"
+  (
+    cd "$(dirname "$ARTIFACT_PATH")"
+    shasum -a 256 -c "$CHECKSUM_NAME" >/dev/null
+  )
+  PAIR_COMPLETE=1
+
+fi
 
 if [[ -n "$UPLOAD_TAG" ]]; then
   assert_upload_source "immediately before upload"
   PRE_UPLOAD_RELEASE_JSON="$(release_json)" || fail "draft Release disappeared before upload"
   PRE_UPLOAD_ASSETS="$(validate_release "$PRE_UPLOAD_RELEASE_JSON" "immediately before upload" "$RELEASE_DATABASE_ID")"
   validate_managed_inventory "$PRE_UPLOAD_ASSETS" "immediately before upload"
+  if [[ "$REUSE" == 1 ]]; then verify_receipt; fi
+  if [[ "$CLOBBER" == 1 ]]; then validate_uploaded_assets "$PRE_UPLOAD_RELEASE_JSON"; fi
   upload_arguments=("$EXPECTED_TAG" "$ARTIFACT_PATH" "$CHECKSUM_PATH")
   if [[ "$CLOBBER" == "1" ]]; then upload_arguments+=(--clobber); fi
   gh release upload "${upload_arguments[@]}"
@@ -334,6 +373,8 @@ fi
 echo "PASS macOS release: mounted DMG, nested signatures, native runtime, and packaged WebView verified"
 echo "artifact_path=$ARTIFACT_PATH"
 echo "checksum_path=$CHECKSUM_PATH"
+echo "source_sha=$HEAD_SHA"
+echo "checksum_sha256=$(shasum -a 256 "$CHECKSUM_PATH" | awk '{print $1}')"
 echo "sha256=$ARTIFACT_SHA256"
 echo "gatekeeper=not-asserted-ad-hoc-signature"
 if [[ -n "$UPLOAD_TAG" ]]; then

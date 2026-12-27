@@ -127,7 +127,11 @@ bash scripts/build-macos-release.sh
 ```
 
 It stages the pair under `release-artifacts/`. The upload path is documented in
-the release skill (`.claude/skills/l-make-release/SKILL.md`).
+the release skill (`.agents/skills/l-release/SKILL.md`).
+
+Retain the exact pair and its SHA-256 digests for upload and remote
+verification. Only an authorized main dispatch can publish. After cutover,
+send development PRs to develop and reviewed release PRs to main.
 
 ### Before pushing
 
@@ -153,5 +157,5 @@ scripts/         build, verification and release commands
 docs/            architecture notes and the verification matrix
 ```
 
-Per-directory `CLAUDE.md` files hold the rules for each part. Dependency
+Per-directory `AGENTS.md` files hold the rules for each part. Dependency
 decisions are recorded in [`DEPENDENCIES.md`](DEPENDENCIES.md).
