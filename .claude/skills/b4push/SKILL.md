@@ -28,6 +28,12 @@ pnpm --dir app run test:theme-packs
 pnpm b4push
 ```
 
+An isolated checkout needs no machine-wide queue installation. Heavy steps
+run directly in CI or when no local guard is configured or discovered.
+Outside CI, b4push uses a nonempty `HEAVY_GUARD` path or the first executable
+`scripts/heavy-guard.sh` under `~/.claude` or `~/.codex`. Keep host resource
+limits and supervision in place. A broken explicit path fails the step.
+
 ## What it does not cover
 
 b4push excludes the `ccresdoc` Tauri crate from clippy/test on every host, macOS
@@ -44,8 +50,9 @@ separately on that host and report them separately.
    `pnpm --dir app exec zfb build`.
 3. Re-run `pnpm b4push` and report the final status.
 
-Heavy steps queue through the machine-wide heavy-guard and print a
-`heavy-guard: verdict=PASS|FAIL|ENV_SUSPECT` line. Exit 75 means the queue timed
-out and the step never ran. On `ENV_SUSPECT`, rerun once; if it is still red with
+Only the guard prints `heavy-guard: verdict=PASS|FAIL|ENV_SUSPECT`.
+A queue timeout (guard status 75) means the step never ran. The runner
+records a failure and exits 1. Do not retry outside the queue.
+On `ENV_SUSPECT`, rerun once. If it is still red with
 no assertion, type or lint error, defer that step to CI under a
 `deferred-verification` issue and report it as deferred, never as passed.
