@@ -305,7 +305,7 @@ async function runOnce({ hmr }) {
     const headerNav = docs.match(/<nav[^>]*data-header-nav[^>]*>([\s\S]*?)<\/nav>/);
     assert.ok(headerNav, "docs shell must include a header nav element");
     assert.match(await fetchOk("/docs/ccresdoc/document-sources/"), /data-ccresdoc-source-manager/, "management article must render without a generated source");
-    assert.match(docs, /data-theme-pack(?:=classic|=\"classic\")/, "docs shell must bootstrap the classic theme pack");
+    assert.match(docs, /data-theme-pack(?:=graphite|=\"graphite\")/, "docs shell must bootstrap the graphite theme pack");
     assert.match(docs, /data-zfb-island(?:=ThemePackSwitcher|=\"ThemePackSwitcher\")/, "docs shell must hydrate the theme-pack switcher");
     assert.match(docs, /data-zd-theme-pack-loading|zudo-doc-theme-pack/, "docs shell must include no-flash theme bootstrap");
     await assertThemeAssetParity();

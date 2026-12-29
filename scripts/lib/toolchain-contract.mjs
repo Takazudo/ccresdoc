@@ -3,8 +3,8 @@
 // manifests, lockfiles and installed trees against them, never against
 // values read back from the manifests themselves.
 
-export const ZFB_VERSION = "10.1.0";
-export const ZUDO_DOC_VERSION = "19.2.0";
+export const ZFB_VERSION = "10.2.1";
+export const ZUDO_DOC_VERSION = "19.3.2";
 export const PACKAGE_MANAGER = "pnpm@12.26.0";
 export const NODE_ENGINE = ">=26.15.0";
 export const PNPM_ENGINE = ">=12.0.0";

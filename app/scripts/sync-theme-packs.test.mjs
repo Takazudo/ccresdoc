@@ -44,9 +44,13 @@ function fixture() {
     packs: [
       { slug: "classic", meta: classicMeta, hasStylesheet: false },
       { slug: "ink", meta: inkMeta, hasStylesheet: true },
+      { slug: "graphite", meta: { ...inkMeta, slug: "graphite", name: "Graphite", fonts: classicMeta.fonts }, hasStylesheet: true },
     ],
   };
   mkdirSync(join(sourceRoot, "classic"), { recursive: true });
+  mkdirSync(join(sourceRoot, "graphite"));
+  writeFileSync(join(sourceRoot, "graphite", "meta.json"), JSON.stringify(manifest.packs[2].meta));
+  writeFileSync(join(sourceRoot, "graphite", "pack.css"), "body {}\n");
   mkdirSync(join(sourceRoot, "ink", "fonts"), { recursive: true });
   writeFileSync(join(sourceRoot, "classic", "meta.json"), JSON.stringify(classicMeta));
   writeFileSync(join(sourceRoot, "ink", "meta.json"), JSON.stringify(inkMeta));
@@ -68,7 +72,7 @@ test("sync writes an exact catalog-derived tree and is idempotent", () => {
   assert.deepEqual(readFileSync(join(options.outputRoot, "index.json")), firstIndex);
   assert.deepEqual(readFileSync(join(options.outputRoot, "ink", "pack.css")), firstCss);
   assert.deepEqual(readFileSync(join(options.outputRoot, "ink", "fonts", "fixture.woff2")), firstFont);
-  assert.deepEqual(validateGeneratedThemePacks(options), { packs: 2, files: 3 });
+  assert.deepEqual(validateGeneratedThemePacks(options), { packs: 3, files: 4 });
 });
 
 test("validation reports missing, stale, and byte-mismatched generated assets", () => {
@@ -159,10 +163,10 @@ test("validation rejects malformed metadata and font declarations", () => {
   assert.throws(() => syncThemePacks(options), /fonts.loaded has no matching @font-face: Fixture/);
 });
 
-test("the catalog must carry the configured classic pack", () => {
+test("the catalog must carry the configured graphite pack", () => {
   const options = fixture();
-  const withoutClassic = structuredClone(options.manifest);
-  withoutClassic.packs = withoutClassic.packs.filter((entry) => entry.slug !== "classic");
-  rmSync(join(options.sourceRoot, "classic"), { recursive: true });
-  assert.throws(() => syncThemePacks({ ...options, manifest: withoutClassic }), /missing the configured "classic" pack/);
+  const withoutGraphite = structuredClone(options.manifest);
+  withoutGraphite.packs = withoutGraphite.packs.filter((entry) => entry.slug !== "graphite");
+  rmSync(join(options.sourceRoot, "graphite"), { recursive: true });
+  assert.throws(() => syncThemePacks({ ...options, manifest: withoutGraphite }), /missing the configured "graphite" pack/);
 });

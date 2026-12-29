@@ -14,7 +14,7 @@ test("app-setting defaults match schema v3 while source catalog is managed separ
     claudeDir: "~/.claude",
     codexDir: "~/.codex",
     appearanceMode: "system",
-    themePack: "classic",
+    themePack: "graphite",
     preferredPort: 4892,
     fallbackToFreePort: true,
     shortcuts: [],

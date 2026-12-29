@@ -383,6 +383,7 @@ describe("host-owned package route adapters", () => {
     const html = await renderDoc(docsRoot);
 
     expect(html).toMatch(/<a href="\/docs\/"[^>]*data-header-logo="true"/);
+    expect(html).toContain('href="https://github.com/Takazudo/ccresdoc"');
     expect(html).not.toContain('categoryMatch="claude"');
     expect(html).not.toContain('categoryMatch="codex"');
 
@@ -465,7 +466,8 @@ describe("host-owned package route adapters", () => {
     const parseDocument = async (slug: string) => {
       const item = routeItem(slug);
       return new DOMParser().parseFromString(
-        await renderDoc(item),
+        // Only the body participates in this swap. happy-dom cannot load pack CSS.
+        (await renderDoc(item)).replace(/<head>.*?<\/head>/s, ""),
         "text/html",
       );
     };
@@ -517,7 +519,7 @@ describe("host-owned package route adapters", () => {
     const shell = document.createElement("div");
     shell.innerHTML = html;
 
-    expect(html).toContain('data-theme-pack="classic"');
+    expect(html).toContain('data-theme-pack="graphite"');
     expect(html).toContain('var defaultMode="dark",respectPrefersColorScheme=true;');
     expect(html).toContain('var STORAGE_KEY="zudo-doc-theme";');
     expect(html).toContain("zudo-doc-theme-pack");
@@ -533,7 +535,7 @@ describe("host-owned package route adapters", () => {
     expect(switcher).not.toBeNull();
     const props = JSON.parse(switcher!.getAttribute("data-props") ?? "null");
     expect(props).toEqual({
-      active: "classic",
+      active: "graphite",
       base: "/",
       pendingUntilHydrated: true,
       order: themePackCatalog.packs.map(

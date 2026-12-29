@@ -36,7 +36,7 @@ export const settings = {
   docTags: false,
   noindex: true,
   editUrl: false as string | false,
-  githubUrl: false as string | false,
+  githubUrl: "https://github.com/Takazudo/ccresdoc",
   // zudo-doc emits og:image only as an absolute URL, which requires siteUrl.
   // 4892 is the authored default loopback port for this documentation surface.
   siteUrl: "http://localhost:4892",
@@ -80,6 +80,7 @@ export const settings = {
     { type: "component", component: "search" },
     { type: "component", component: "ccresdoc-settings" },
     { type: "component", component: "theme-toggle" },
+    { type: "component", component: "github-link" },
   ] as HeaderRightItem[],
   // No default-locale-only paths (no i18n)
   defaultLocaleOnlyPrefixes: [] as string[],
@@ -96,7 +97,7 @@ export const settings = {
   designTokenPanel: false,
   docHistory: false,
   math: false,
-  themePack: "classic",
+  themePack: "graphite",
   themePackSwitcher: true,
   themePacks: themePackSlugs,
 } satisfies Settings;

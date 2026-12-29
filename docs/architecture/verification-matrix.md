@@ -33,7 +33,7 @@ tree digest, and a focused test proves a `pages/` edit changes the token.
 The frontend derives route settings, switcher order, and the typed registry
 from the same catalog. The deterministic tests and staged probe verify that
 the served index, each current stylesheet, every referenced font, and every
-declared loaded font family agree. The configured `classic` pack is metadata-only (`hasStylesheet: false`).
+declared loaded font family agree. The default pack is `graphite`. The optional `classic` pack is metadata-only (`hasStylesheet: false`).
 
 The theme head bootstrap restores the saved pack before paint, keeps a loading
 attribute until its stylesheet settles, preserves the independent light/dark
