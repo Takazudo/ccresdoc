@@ -6,7 +6,7 @@
     "callerPath": "/docs/",
     "defaults": {
       "mode": "system",
-      "themePack": "classic"
+      "themePack": "graphite"
     },
     "revisionPlaceholders": {
       "stored": "rev:stored",
@@ -162,18 +162,18 @@
       },
       "request": {
         "mode": "dark",
-        "themePack": "graphite",
+        "themePack": "classic",
         "field": "mode"
       },
       "expect": {
         "envelope": {
           "appearance": {
             "mode": "dark",
-            "themePack": "classic"
+            "themePack": "graphite"
           },
           "authoritative": {
             "mode": "dark",
-            "themePack": "classic"
+            "themePack": "graphite"
           },
           "revision": "rev:after-save",
           "source": "authoritative",
@@ -182,7 +182,7 @@
         "emitsEvent": true,
         "storedAfter": {
           "mode": "dark",
-          "themePack": "classic"
+          "themePack": "graphite"
         }
       }
     },
@@ -202,18 +202,18 @@
       },
       "request": {
         "mode": "dark",
-        "themePack": "graphite",
+        "themePack": "classic",
         "field": "theme_pack"
       },
       "expect": {
         "envelope": {
           "appearance": {
             "mode": "system",
-            "themePack": "graphite"
+            "themePack": "classic"
           },
           "authoritative": {
             "mode": "system",
-            "themePack": "graphite"
+            "themePack": "classic"
           },
           "revision": "rev:after-save",
           "source": "authoritative",
@@ -222,7 +222,7 @@
         "emitsEvent": true,
         "storedAfter": {
           "mode": "system",
-          "themePack": "graphite"
+          "themePack": "classic"
         }
       }
     },
@@ -234,7 +234,7 @@
         "stored": null,
         "preview": {
           "mode": "light",
-          "themePack": "graphite"
+          "themePack": "classic"
         },
         "callerOrigin": "http://localhost:4892",
         "availableThemePacks": [
@@ -245,18 +245,18 @@
       },
       "request": {
         "mode": "dark",
-        "themePack": "classic",
+        "themePack": "graphite",
         "field": "mode"
       },
       "expect": {
         "envelope": {
           "appearance": {
             "mode": "light",
-            "themePack": "graphite"
+            "themePack": "classic"
           },
           "authoritative": {
             "mode": "dark",
-            "themePack": "classic"
+            "themePack": "graphite"
           },
           "revision": "rev:after-save",
           "source": "preview",
@@ -265,7 +265,7 @@
         "emitsEvent": true,
         "storedAfter": {
           "mode": "dark",
-          "themePack": "classic"
+          "themePack": "graphite"
         }
       }
     },

@@ -30,7 +30,7 @@ loosen its assertion or skip a row to make it pass.
   "constants": {
     "effectivePort": 4892,
     "callerPath": "/docs/",
-    "defaults": { "mode": "system", "themePack": "classic" },
+    "defaults": { "mode": "system", "themePack": "graphite" },
     "revisionPlaceholders": { "stored": "rev:stored", "afterSave": "rev:after-save" }
   },
   "rows": [ ... ]

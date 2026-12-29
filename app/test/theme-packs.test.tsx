@@ -12,7 +12,7 @@ describe("CCResDoc theme-pack host integration", () => {
     expect(themePackSlugs).toEqual(
       themePackCatalog.packs.map(({ slug }) => slug),
     );
-    expect(settings.themePack).toBe("classic");
+    expect(settings.themePack).toBe("graphite");
     expect(settings.themePackSwitcher).toBe(true);
     expect(settings.themePacks).toEqual(themePackSlugs);
     expect(themePackRegistry).toEqual(themePackCatalog.packs);
@@ -22,7 +22,7 @@ describe("CCResDoc theme-pack host integration", () => {
     expect(stylesheetless.map(({ slug }) => slug)).toEqual(["classic"]);
     expect(themePackRegistry.some(({ slug }) => slug === "default")).toBe(false);
     expect(resolveThemePackSsrSlug(themePackRegistry, settings)).toBe(
-      "classic",
+      "graphite",
     );
   });
 
@@ -65,6 +65,7 @@ describe("CCResDoc theme-pack host integration", () => {
       { type: "component", component: "search" },
       { type: "component", component: "ccresdoc-settings" },
       { type: "component", component: "theme-toggle" },
+      { type: "component", component: "github-link" },
     ]);
     expect(config.plugins).toEqual([]);
     expect(config.markdown?.cjkFriendly).toBe(true);

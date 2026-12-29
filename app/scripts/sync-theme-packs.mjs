@@ -22,7 +22,7 @@ export const generatedThemePacksRoot = resolve(dirname(fileURLToPath(import.meta
 
 // The app's configured default pack. Whether a pack ships a stylesheet is read
 // from the catalog's hasStylesheet flag, never inferred from its slug.
-export const DEFAULT_THEME_PACK = "classic";
+export const DEFAULT_THEME_PACK = "graphite";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;

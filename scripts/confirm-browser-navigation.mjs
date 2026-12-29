@@ -684,7 +684,7 @@ async function assertStubSelfCheck(page, origin) {
 async function assertDefaultBootstrapImportsNothing(browser, origin) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await installTauriHarness(context);
-  const seeded = { mode: "dark", themePack: "graphite" };
+  const seeded = { mode: "dark", themePack: "classic" };
   await context.addInitScript((seed) => {
     if (sessionStorage.getItem("__ccresdocBootstrapSeeded") === null) {
       localStorage.setItem("zudo-doc-theme", seed.mode);
@@ -693,7 +693,7 @@ async function assertDefaultBootstrapImportsNothing(browser, origin) {
     }
     window.__CCRESDOC_APPEARANCE__ = {
       mode: "system",
-      themePack: "classic",
+      themePack: "graphite",
       effectiveMode: "light",
       revision: null,
       source: "default",

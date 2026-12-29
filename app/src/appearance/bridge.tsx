@@ -33,7 +33,7 @@ export type AppearanceRoot = typeof globalThis & {
 export const APPEARANCE_EVENT = "ccresdoc://appearance";
 /** Versioned cache written by the document-start bootstrap and this bridge. */
 export const APPEARANCE_CACHE_KEY = "ccresdoc-appearance-v2";
-export const DEFAULT_THEME_PACK = "classic";
+export const DEFAULT_THEME_PACK = "graphite";
 export const STYLESHEET_TIMEOUT_MS = 10_000;
 const MODE_STORAGE_KEY = "zudo-doc-theme";
 const PACK_STORAGE_KEY = "zudo-doc-theme-pack";

@@ -28,7 +28,7 @@ pub const MIGRATED_SCHEMA_VERSION: i64 = 2;
 /// The only earlier schema the startup retirement recognizes.
 pub const RETIRED_SCHEMA_VERSION: i64 = 1;
 pub const DEFAULT_PORT: u16 = 4892;
-pub const DEFAULT_THEME_PACK: &str = "classic";
+pub const DEFAULT_THEME_PACK: &str = "graphite";
 pub const COMMAND_CATALOG_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4274,7 +4274,7 @@ mod tests {
                 "claude_dir": "~/.claude",
                 "codex_dir": "~/.codex",
                 "appearance_mode": "system",
-                "theme_pack": "classic",
+                "theme_pack": "graphite",
                 "preferred_port": 4892,
                 "fallback_to_free_port": true,
                 "shortcuts": default_shortcut_entries()

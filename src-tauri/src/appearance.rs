@@ -342,7 +342,7 @@ mod tests {
         assert!(gate < retire && retire < write);
         assert!(script.contains(&format!("var CACHE={CACHE_KEY:?}")));
         assert!(script.contains(&format!("var RETIRED={RETIRED_CACHE_KEY:?}")));
-        assert!(script.contains("var FALLBACK=\"classic\""));
+        assert!(script.contains("var FALLBACK=\"graphite\""));
     }
 
     #[test]
